@@ -1,3 +1,4 @@
+import {normalisePreferences} from './club-preferences.js';
 import {getOwnerSession,getSelectedClub} from './owner-session.js';
 import {makeCode,codeOK,cleanClubName,duplicateClubWarning} from './club-config.js';
 import {demoAwardConfig,defaultAwardLabels,validateAwards} from './award-config.js';
@@ -34,7 +35,7 @@ export async function demoOwnership(path,b){
   const links=read(challengesKey,{}),r=links[b.token];if(!r||Date.now()>r.expires)throw Error('This demo link expired or was already used.');
   delete links[b.token];write(challengesKey,links);const p=r.payload;
   if(r.kind==='create'){
-   const club=p.clubCode||'demo-'+crypto.randomUUID();if(clubData(club).clubName)throw Error('That club code is already taken.');const d={players:[],teams:{},clubName:p.clubName,email:p.email,epoch:1};addTeam(d,club,p);saveClub(club,d);return {kind:'created',teamCode:p.teamCode,clubCode:club,clubName:p.clubName};
+   const club=p.clubCode||'demo-'+crypto.randomUUID();if(clubData(club).clubName)throw Error('That club code is already taken.');const d={players:[],teams:{},clubName:p.clubName,email:p.email,epoch:1,preferences:normalisePreferences(p.preferences)};addTeam(d,club,p);saveClub(club,d);return {kind:'created',teamCode:p.teamCode,clubCode:club,clubName:p.clubName};
   }
   if(r.kind==='transfer'){
    const d=clubData(p.club);
@@ -50,7 +51,9 @@ export async function demoOwnership(path,b){
  if(path==='/ownership/logout'){delete device.devices[device.token];write(devicesKey,device.devices);return {ok:true};}
  if(path==='/ownership/clubs'){const clubs=choices(device.o);if(!clubs.length)throw denied('Club access has changed.');return {clubs,expiresAt:device.o.expiresAt,remember:device.o.remember};}
  const {o,d}=activeOwner(device),fresh=time()-device.o.issuedAt<=900;
- if(path==='/ownership/state')return {club:{code:o.club,name:d.clubName||Object.values(d.teams)[0]?.team.clubName||o.club,email:d.email||'club@example.test (demo)'},teams:Object.values(d.teams).map(t=>({slug:t.team.slug,name:t.team.name,awards:t.awards})),fresh,expiresAt:device.o.expiresAt};
+ if(path==='/ownership/state')return {club:{code:o.club,name:d.clubName||Object.values(d.teams)[0]?.team.clubName||o.club,email:d.email||'club@example.test (demo)',branding:normalisePreferences(d.preferences).branding},preferences:normalisePreferences(d.preferences),teams:Object.values(d.teams).map(t=>({slug:t.team.slug,name:t.team.name,awards:t.awards})),fresh,expiresAt:device.o.expiresAt};
+ if(path==='/ownership/preferences'){d.preferences=normalisePreferences(b.preferences);saveClub(o.club,d);return {ok:true};}
+ if(path==='/ownership/history'||path==='/ownership/delete-match'){const t=d.teams[b.teamCode];if(!t)throw Error('Team not found.');const list=t.history||[];if(path==='/ownership/delete-match'){t.history=list.filter(m=>m.id!==b.id);saveClub(o.club,d);return {ok:true};}const offset=b.offset||0;return {matches:list.slice(offset,offset+20),next:list.length>offset+20?offset+20:null};}
  if(path==='/ownership/revoke-devices'){if(!fresh)throw denied('Fresh email verification required.',403);d.epoch=o.epoch+1;device.o.grants.find(g=>g.club===o.club).epoch=d.epoch;saveClub(o.club,d);write(devicesKey,device.devices);return {ok:true};}
  if(path==='/ownership/add-team'){d.clubName=d.clubName||Object.values(d.teams)[0]?.team.clubName||o.club;addTeam(d,o.club,b);saveClub(o.club,d);return {ok:true};}
  if(path==='/ownership/awards'){const t=d.teams[b.teamCode];if(!t)throw Error('Team not found.');if(t.session&&!t.session.awards)t.session.awards=structuredClone(t.awards);t.awards=demoAwardConfig(b.awards,t.awards);saveClub(o.club,d);return {ok:true};}

@@ -1,3 +1,6 @@
+import {applyBranding} from './branding-ui.js';
+import {mountMatchDetails,mountSocial,mountHistory} from './social-ui.js';
+import {normalisePreferences,normaliseMatch,winnerSnapshot} from './club-preferences.js';
 import {votingURL,shareText,whatsappURL,drawVotingQR} from './sharing.js';
 import {getOwnerSession,clearOwnerSession,getSelectedClub,selectClub} from './owner-session.js';
 import {CODE_PATTERN} from './club-config.js';
@@ -17,7 +20,7 @@ const adminKey=()=> 'clubhouse-admin:'+teamSlug;
 const demoClub=()=>demoClubFor(teamSlug);
 const demoKey=()=> 'clubhouse-demo-v6:'+demoClub();
 const defaultAwards=()=>[{id:'motm',label:'Man of the Match',icon:'🏆',position:1},{id:'dotd',label:'Dick of the Day',icon:'🍆',position:2}];
-let refreshTimer=null;
+let refreshTimer=null,voteBranding=null;
 let role='home',view='home',id=params.get('vote'),secret=sessionStorage.getItem(adminKey())||'',state=null,votes=[],stage=0,steps=[],teamAuth=null,ownerAuth=null;
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const notice=()=>demo?'<div class="notice"><strong>Demo mode</strong> · Data stays in this browser. Live voting requires the Cloudflare backend.</div>':'';
@@ -42,9 +45,9 @@ function demoData(){
  }
  const row=base.teams[teamSlug]||{team:{slug:teamSlug,name:teamSlug==='stokesley'?'Stokesley Hockey 1st XI':teamSlug==='stokesley-2'?'Stokesley Hockey 2nd XI':teamSlug,clubName:club==='stokesley'?'Stokesley Hockey Club':club,clubCode:club},awards:defaultAwards(),session:null,ballots:[]};
  if(row.session&&!row.session.awards)row.session.awards=structuredClone(row.awards);
- const d={...row,players:playerList(base.players),allTeams:base.teams,clubName:base.clubName,email:base.email,epoch:base.epoch};save(d);return d;
+ const d={...row,players:playerList(base.players),allTeams:base.teams,clubName:base.clubName,email:base.email,epoch:base.epoch,preferences:base.preferences,history:row.history||[],details:row.details||{}};save(d);return d;
 }
-function save(d){d.allTeams[teamSlug]={team:d.team,awards:d.awards,session:d.session,ballots:d.ballots,passcode:d.passcode};localStorage.setItem(demoKey(),JSON.stringify({players:d.players,teams:d.allTeams,clubName:d.clubName,email:d.email,epoch:d.epoch}));}
+function save(d){d.allTeams[teamSlug]={team:d.team,awards:d.awards,session:d.session,ballots:d.ballots,passcode:d.passcode,history:d.history,details:d.details};localStorage.setItem(demoKey(),JSON.stringify({players:d.players,teams:d.allTeams,clubName:d.clubName,email:d.email,epoch:d.epoch,preferences:d.preferences}));}
 async function mock(path,b){
  const d=demoData(),s=d.session;
  const getPlayer=id=>{const p=d.players.find(p=>p.id===id);if(!p)throw Error('Choose a person from the current list.');return p;};
@@ -53,7 +56,8 @@ async function mock(path,b){
   if(publicAdd&&!b.confirmSimilar&&(possibleExisting(p.name,d.players).length||(p.nickname&&possibleExisting(p.nickname,d.players).length)))throw Error('Check similar names before adding.');
   d.players.push(p);save(d);return {player:p};};
  if(path.startsWith('/admin/')&&secret!==(d.passcode||'demo'))throw Error('Incorrect team passphrase. Existing demo teams use demo.');
- if(path==='/admin/state')return {team:{...d.team,clubCode:demoClub()},session:s,count:d.ballots.length,players:playerList(d.players),awards:s?.awards||d.awards,configuredAwards:d.awards};
+ if(path==='/admin/state')return {team:{...d.team,clubCode:demoClub(),branding:normalisePreferences(d.preferences).branding},preferences:normalisePreferences(d.preferences),details:d.details,session:s,count:d.ballots.length,players:playerList(d.players),awards:s?.awards||d.awards,configuredAwards:d.awards};
+ if(path.startsWith('/admin/history')){const offset=Number(new URLSearchParams(path.split('?')[1]).get('offset')||0);return {matches:d.history.slice(offset,offset+20),next:d.history.length>offset+20?offset+20:null};}
  if(path==='/admin/awards'){d.awards=demoAwardConfig(b.awards,d.awards);save(d);return {ok:true};}
  if(path==='/admin/player/add')return add();
  if(path==='/admin/player/edit'){const p=getPlayer(b.playerId),next=normalisePlayer({...b,id:p.id});
@@ -62,10 +66,10 @@ async function mock(path,b){
  if(path==='/admin/player/merge'){if(Object.values(d.allTeams).some(t=>t.session?.status==='open'))throw Error('Close voting in every team in the club before merging.');const source=getPlayer(b.fromId),target=getPlayer(b.toId);if(source.id===target.id)throw Error('Choose two different people.');
   for(const t of Object.values(d.allTeams))for(const v of t.ballots)for(const n of v.nominations)if(n.playerId===source.id)n.playerId=target.id;
   target.aliases=mergedAliases(source,target);d.players=d.players.filter(p=>p.id!==source.id);save(d);return {ok:true};}
- if(path==='/admin/create'){if(s)throw Error('End current session first.');d.session={id:crypto.randomUUID(),label:b.label||(b.opposition?'vs '+b.opposition:'Post-match voting'),matchDate:b.matchDate||localDate(),opposition:b.opposition||'',status:'open',awards:structuredClone(d.awards)};d.ballots=[];save(d);return d.session;}
+ if(path==='/admin/create'){if(s)throw Error('End current session first.');d.session={id:crypto.randomUUID(),label:b.label||(b.opposition?'vs '+b.opposition:'Post-match voting'),matchDate:b.matchDate||localDate(),opposition:b.opposition||'',status:'open',awards:structuredClone(d.awards)};d.ballots=[];d.details={};save(d);return d.session;}
  const sid=b?.id||new URLSearchParams(path.split('?')[1]).get('id');
  if(!s||s.id!==sid)throw Error('Voting session not found or ended.');
- if(path.startsWith('/public/session'))return {...s,team:d.team,players:playerList(d.players),awards:s.awards};
+ if(path.startsWith('/public/session'))return {...s,team:{...d.team,branding:normalisePreferences(d.preferences).branding},players:playerList(d.players),awards:s.awards};
  if(path==='/public/player'){if(s.status!=='open')throw Error('Voting is closed.');return add(true);}
  if(path==='/public/vote'){
   if(s.status!=='open')throw Error('Voting is closed.');
@@ -76,7 +80,10 @@ async function mock(path,b){
  }
  if(path==='/admin/close'){s.status='closed';save(d);return {ok:true};}
  if(path==='/admin/reopen'){if(s.status==='closed')s.status='open';save(d);return {ok:true};}
- if(path==='/admin/end'){d.session=null;d.ballots=[];save(d);return {ok:true};}
+ if(path==='/admin/match-details'){d.details=normaliseMatch(b.details,d.players);save(d);return {details:d.details};}
+ const summary=()=>({id:s.id,label:s.label,matchDate:s.matchDate,opposition:s.opposition,details:d.details,winners:winnerSnapshot(s.awards,d.ballots.flatMap(v=>v.nominations.map(n=>({...n,name:getPlayer(n.playerId).name}))))});
+ if(path==='/admin/end'){if(!b.discard){if(s.status!=='closed')throw Error('Close voting before finishing the match.');d.history.unshift(summary());}d.session=null;d.ballots=[];d.details={};save(d);return {ok:true};}
+ if(path==='/admin/summary'&&s.status==='closed')return summary();
  if(s.status!=='closed')throw Error('Close voting first.');
  if(path==='/admin/results')return {awards:s.awards,nominations:d.ballots.flatMap(v=>v.nominations.map(n=>({...n,name:getPlayer(n.playerId).name})))};
  throw Error('Unknown action.');
@@ -92,6 +99,7 @@ async function request(path,b){
 const menu=document.getElementById('navMenu'),context=document.getElementById('identity');
 function updateHeader(){
  const ownerView=role==='ownership';
+ applyBranding(role==='vote'?voteBranding:role==='admin'?teamAuth?.branding:ownerView&&view!=='create'?ownerAuth?.branding:null);
  const current=ownerView?ownerAuth:teamAuth||ownerAuth;
  context.textContent=role==='vote'?'Anonymous voting':ownerView&&!ownerAuth&&teamAuth?teamAuth.clubName+' · '+teamAuth.name+' | Club sign-in required':current?(current===ownerAuth?(current.choose?'Club Management · Select club':current.name+' · Club Management'):current.clubName+' · '+current.name):'Not signed in';
  menu.hidden=role==='vote';menu.open=false;
@@ -139,11 +147,12 @@ async function render(){try{
   if(view==='create'){ownership.create();return;}
   if(view==='recover-team'){ownership.recover(true);return;}
   if(!getOwnerSession()){ownerAuth=null;ownership.recover();return;}
-  await ownership.dashboard(view==='club-add'?'add':view==='club-settings'?'settings':view==='club-team'?'team':view==='club-select'?'select':'list',new URLSearchParams(location.search).get('manage'));return;
+  await ownership.dashboard(view==='club-add'?'add':view==='club-settings'?'settings':view==='club-branding'?'branding':view==='club-history'?'history':view==='club-team'?'team':view==='club-select'?'select':'list',new URLSearchParams(location.search).get('manage'));return;
  }
  if(role==='admin'){
   if(view==='login'){login();return;}
   if(!secret){login();return;}
+  if(view==='history'||view==='summary'||view==='match-details'){state=await request('/admin/state');teamAuth=state.team;if(view==='history')await teamHistory();else if(view==='match-details'&&state.session)await matchEditor();else if(view==='summary'&&state.session?.status==='closed')await matchSummary();else await admin();return;}
   if(view==='players'||view==='awards'||view==='review'){const next=await request('/admin/state');state=next;teamAuth=next.team;if(view==='players')await managePlayers();else if(view==='awards')await manageAwards();else if(state.session?.status==='closed')await review();else await admin();return;}
   await admin();return;
  }
@@ -157,7 +166,7 @@ function nomination(c,title,icon){
  return '<section class="card"><div class="award '+c+'"><span>'+icon+'</span><div><h2>'+title+'</h2><small>Choose a nominee</small></div></div><div id="'+c+'Picker"><label for="'+c+'Search">Search for a person</label><input id="'+c+'Search" maxlength="80" placeholder="Name or nickname" autocomplete="off"><div class="candidate-list" id="'+c+'Suggestions"></div>'+button(c+'Add',"The person I want isn't listed",'secondary wide')+'<div id="'+c+'New" class="new-nominee" hidden><label for="'+c+'NewFirst">First name / known name</label><input id="'+c+'NewFirst" maxlength="80" autocomplete="off"><label for="'+c+'NewLast">Last name (optional)</label><input id="'+c+'NewLast" maxlength="80" autocomplete="off"><label for="'+c+'NewNickname">Nickname (optional)</label><input id="'+c+'NewNickname" maxlength="80" autocomplete="off"><p class="muted">This person will be saved to the shared club player list.</p><div id="'+c+'Similar"></div><div class="row">'+button(c+'Cancel','Cancel','secondary')+button(c+'Save','Add and select')+'</div></div></div><div id="'+c+'Selected" class="selected-person" hidden><div><small>Selected nominee</small><strong id="'+c+'SelectedName"></strong></div>'+button(c+'Change','Change','secondary')+'</div><label for="'+c+'Reason">Reason</label><textarea id="'+c+'Reason" name="'+c+'Reason" maxlength="500" placeholder="Why have you nominated them?" required></textarea></section>';
 }
 async function ballot(){
- const s=await request('/public/session?id='+encodeURIComponent(id));
+ voteBranding=null;const s=await request('/public/session?id='+encodeURIComponent(id));voteBranding=s.team.branding;
  const awards=s.awards, cats=awards.map(a=>a.id);if(!cats.length)throw Error('No awards configured.');
  if(localStorage.getItem('clubhouse-voted-'+id)){thanks();return;}
  if(s.status!=='open'){showClosed();return;}
@@ -260,9 +269,13 @@ async function admin(){
 
  if(!s){
   html('<h1>Team Dashboard</h1><p>'+escape(state.team.clubName)+' · '+escape(state.team.name)+'</p><section class="card"><h2>Start voting</h2><label for="matchDate">Match date</label><input id="matchDate" type="date" value="'+localDate()+'"><label for="opposition">Opposition (optional)</label><input id="opposition" maxlength="100" placeholder="e.g. York">'+button('create','Open voting','wide')+'</section>'+'<details class="card" '+(!state.players.length?'open':'')+'><summary>Team settings &amp; players</summary>'+roster+awardSettings+'</details>'+button('logout','Sign out of team','text-button wide'));
+  document.querySelector('#logout').insertAdjacentHTML('beforebegin',button('history','Past matches','secondary wide'));
   click('create',async()=>{await request('/admin/create',{matchDate:document.querySelector('#matchDate').value,opposition:document.querySelector('#opposition').value.trim()});await admin();});
  }else{
-  html('<h1>'+escape(s.label)+'</h1><p>'+escape(state.team.clubName)+' · '+escape(state.team.name)+(s.matchDate?' · '+escape(s.matchDate):'')+'</p><section class="card"><span class="status '+s.status+'">'+(s.status==='open'?'Voting open':'Voting closed')+'</span><div class="count" id="ballotCount">'+state.count+'</div><p>Ballots received</p>'+button('refresh','Refresh count','secondary wide')+(s.status==='open'?'<div class="share-section"><h2>Share voting link</h2><a class="button wide whatsapp" id="whatsapp" target="_blank" rel="noopener noreferrer" href="'+escape(whatsappURL(shareText(state.team,s),shareURL(s)))+'">Share to WhatsApp</a><div class="share-actions">'+button('copy','Copy link','secondary')+'<button type="button" class="secondary" id="qrToggle" aria-expanded="false" aria-controls="qrPanel">Show QR code</button>'+button('share','More sharing options','secondary')+'</div><div id="qrPanel" class="qr-panel" hidden><p>Scan with your phone camera to vote.</p><canvas id="voteQR" role="img" aria-label="QR code for the current voting link"></canvas><p id="qrError" class="muted" hidden>Could not generate the QR code. Use Copy link instead.</p></div><div class="linkbox">'+escape(shareURL(s))+'</div><a class="vote-form-link" target="_blank" rel="noopener noreferrer" href="'+escape(shareURL(s))+'">Open voting form</a></div>'+button('close','Close voting','wide'):button('review','Review nominees & reveal','wide')+button('reopen','Re-open voting','secondary wide'))+'</section>'+'<details class="card" '+(!state.players.length?'open':'')+'><summary>Team settings &amp; players</summary>'+roster+awardSettings+'</details>'+'<details class="card danger-section"><summary>End session</summary><p>Ending permanently clears the votes and allows a new match to start.</p>'+button('end','End session & clear votes','danger wide')+'</details>'+button('logout','Sign out of team','text-button wide'));
+  html('<h1>'+escape(s.label)+'</h1><p>'+escape(state.team.clubName)+' · '+escape(state.team.name)+(s.matchDate?' · '+escape(s.matchDate):'')+'</p><section class="card"><span class="status '+s.status+'">'+(s.status==='open'?'Voting open':'Voting closed')+'</span><div class="count" id="ballotCount">'+state.count+'</div><p>Ballots received</p>'+button('refresh','Refresh count','secondary wide')+(s.status==='open'?'<div class="share-section"><h2>Share voting link</h2><a class="button wide whatsapp" id="whatsapp" target="_blank" rel="noopener noreferrer" href="'+escape(whatsappURL(shareText(state.team,s),shareURL(s)))+'">Share to WhatsApp</a><div class="share-actions">'+button('copy','Copy link','secondary')+'<button type="button" class="secondary" id="qrToggle" aria-expanded="false" aria-controls="qrPanel">Show QR code</button>'+button('share','More sharing options','secondary')+'</div><div id="qrPanel" class="qr-panel" hidden><p>Scan with your phone camera to vote.</p><canvas id="voteQR" role="img" aria-label="QR code for the current voting link"></canvas><p id="qrError" class="muted" hidden>Could not generate the QR code. Use Copy link instead.</p></div><div class="linkbox">'+escape(shareURL(s))+'</div><a class="vote-form-link" target="_blank" rel="noopener noreferrer" href="'+escape(shareURL(s))+'">Open voting form</a></div>'+button('close','Close voting','wide'):button('review','Review nominees & reveal','wide')+button('summary','Match summary & sharing','secondary wide')+button('reopen','Re-open voting','secondary wide'))+'</section>'+'<details class="card" '+(!state.players.length?'open':'')+'><summary>Team settings &amp; players</summary>'+roster+awardSettings+'</details>'+'<details class="card danger-section"><summary>Discard session</summary><p>Discard this session without saving a match summary.</p>'+button('end','Discard session & votes','danger wide')+'</details>'+button('logout','Sign out of team','text-button wide'));
+  document.querySelector('#logout').insertAdjacentHTML('beforebegin',button('matchDetails','Match details (optional)','secondary wide')+button('history','Past matches','secondary wide'));
+  if(s.status==='closed')document.querySelector('#reopen').insertAdjacentHTML('afterend',button('finish','Finish & save match','wide'));
+  click('matchDetails',()=>go('match-details'));click('summary',()=>go('summary'));click('finish',()=>go('summary'));
   const countElement=document.getElementById('ballotCount');
   let polling=false;
   const refreshCount=async()=>{if(polling||!countElement?.isConnected)return;polling=true;try{const next=await request('/admin/state');if(!countElement.isConnected)return;if(next.session?.id!==s.id||next.session?.status!==s.status){await admin();return;}countElement.textContent=next.count;}catch(e){if(e.status===401&&countElement.isConnected){signOutTeam();login();error(e);}else throw e;}finally{polling=false;}};
@@ -286,8 +299,9 @@ async function admin(){
   click('close',async()=>{if(confirm('Close voting? No more votes can be submitted.')){await request('/admin/close',{id:s.id});await admin();}});
   click('review',()=>go('review'));
   click('reopen',async()=>{if(confirm('Re-open voting? Existing ballots and the original voting link will be retained. Results may change when further ballots arrive.')){await request('/admin/reopen',{id:s.id});votes=[];steps=[];stage=0;await admin();}});
-  click('end',async()=>{if(confirm('Permanently clear the current session and all votes?')){await request('/admin/end',{id:s.id});await admin();}});
+  click('end',async()=>{if(confirm('Discard this session and all votes without saving a match summary?')){await request('/admin/end',{id:s.id,discard:true});await admin();}});
  }
+ click('history',()=>go('history'));
  click('managePlayers',()=>go('players'));
  click('manageAwards',()=>go('awards'));
  click('logout',()=>{signOutTeam();go('home');});
@@ -359,7 +373,23 @@ function reveal(){
  const place=winner?(s.players.length>1?'Joint winners':'Winner'):(s.players.length>1?'Joint ':'')+ordinal(s.place)+' place';
  html('<section class="reveal"><h1>'+escape(s.award.icon)+' '+cat+'</h1><p>'+countLabel(total,'contender')+' · '+countLabel(votes.filter(v=>v.awardId===s.award.id).length,'vote')+'</p><div class="progress"><div style="width:'+((stage+1)/steps.length*100)+'%"></div></div><section class="card '+(winner?'winner':'')+'"><div class="place">'+place+'</div>'+s.players.map(g=>'<div class="nominee">'+escape(g.name)+'</div><p>'+g.count+' '+(g.count===1?'vote':'votes')+'</p>'+g.reasons.map(r=>'<div class="reason">“'+escape(r)+'”</div>').join('')).join('<hr style="border:0;border-top:1px solid #dbe4de;margin:22px 0">')+'</section><div class="row">'+button('previous','Previous','secondary')+button('next',stage===steps.length-1?'Finish':steps[stage+1].award.id!==s.award.id?'Next: '+escape(steps[stage+1].award.label):'Next contender')+'</div><p class="muted">'+(stage+1)+' of '+steps.length+'</p>'+button('exit','Return to dashboard','secondary wide')+'</section>');
  document.querySelector('#previous').disabled=stage===0;click('previous',()=>{stage--;reveal();});
- click('next',()=>{if(stage===steps.length-1)go('dashboard');else{stage++;reveal();}});click('exit',()=>go('dashboard'));
+ click('next',()=>{if(stage===steps.length-1)go('summary');else{stage++;reveal();}});click('exit',()=>go('dashboard'));
  window.scrollTo(0,0);
+}
+async function matchEditor(){
+ const s=state.session;
+ html('<h1>Match details</h1><p>'+escape(s.label)+' · '+escape(s.matchDate)+'</p><section class="card" id="detailsEditor"></section>'+button('back','Back to dashboard','secondary wide'));
+ mountMatchDetails('detailsEditor',state.details,state.players,async details=>{await request('/admin/match-details',{id:s.id,details});});click('back',()=>go('dashboard'));
+}
+async function matchSummary(){
+ const s=state.session,summary=await request('/admin/summary',{id:s.id});
+ html('<h1>Match summary</h1><p>'+escape(s.label)+' · '+escape(s.matchDate)+'</p><details class="card"><summary>Edit match details</summary><div id="detailsEditor"></div></details><div id="social"></div>'+button('finishMatch','Finish & save match','wide')+'<p class="muted">Saves this match and its award winners, then clears individual votes and reasons. You cannot reopen after finishing.</p>'+button('back','Back to dashboard','secondary wide'));
+ mountSocial('social',summary,state.team,state.preferences);
+ mountMatchDetails('detailsEditor',summary.details,state.players,async details=>{const result=await request('/admin/match-details',{id:s.id,details});summary.details=result.details;mountSocial('social',summary,state.team,state.preferences);});
+ click('finishMatch',async()=>{if(confirm('Finish this match and save its summary? Individual ballots and reasons will be cleared.')){await request('/admin/end',{id:s.id});go('history');}});click('back',()=>go('dashboard'));
+}
+async function teamHistory(){
+ html('<h1>Past matches</h1><p>'+escape(state.team.name)+'</p><div id="teamHistory"></div>'+button('back','Back to dashboard','secondary wide'));click('back',()=>go('dashboard'));
+ await mountHistory({host:'teamHistory',load:offset=>request('/admin/history?offset='+offset),team:state.team,prefs:state.preferences});
 }
 readRoute();render();

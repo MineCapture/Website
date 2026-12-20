@@ -41,3 +41,27 @@ a.button.whatsapp{background:#176b4b;color:white;margin-top:0}
 .qr-panel canvas{display:block;width:min(100%,320px);height:auto;image-rendering:pixelated;margin:0 auto}
 .share-section .linkbox{margin:12px 0 8px;overflow-wrap:anywhere}
 .vote-form-link{display:block;text-align:center;font-weight:650;color:var(--green);padding:9px 0;font-size:14px;text-underline-offset:3px}
+
+/* Club branding and match summary */
+.brand .mark img{display:block;width:42px;height:42px;object-fit:contain}
+[data-club-theme] header{background:var(--club-primary);color:var(--club-primary-text)}
+[data-club-theme] header .brand small,[data-club-theme] header .identity{color:var(--club-primary-text);opacity:.85}
+[data-club-theme] header .mark{background:color-mix(in srgb,var(--club-primary-text) 12%,transparent)}
+[data-club-theme] button:not(.secondary):not(.danger):not(.ghost):not(.text-button),[data-club-theme] a.button:not(.secondary):not(.danger){background:var(--club-secondary);color:var(--club-secondary-text)}
+[data-club-theme] .nav-items button{background:white;color:var(--ink)}
+[data-club-theme] .progress>div{background:var(--club-secondary)}
+.brand-preview{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#previewHeader{display:flex;gap:12px;align-items:center;padding:16px}
+#previewLogo{font-size:25px;display:grid;place-items:center;width:42px;height:42px;flex-shrink:0}
+#previewLogo img{max-width:100%;max-height:100%;object-fit:contain}
+#previewName{overflow-wrap:anywhere}
+.preview-body{display:grid;gap:12px;padding:18px;background:#f8faf9}
+.preview-field{border:1px solid var(--line);border-radius:9px;padding:12px;background:white;color:var(--muted)}
+#previewButton{text-align:center;padding:12px;border-radius:9px;font-weight:700}
+input[type=color]{height:52px;padding:6px;cursor:pointer}
+#brandLogo{margin-bottom:10px}
+.scorer-row{display:grid;grid-template-columns:minmax(0,1fr) 68px auto;gap:8px;margin:8px 0;align-items:center}
+.scorer-row button{padding:10px}
+.scorer-row input{padding:10px 5px}
+#socialCanvas{display:block;width:100%;height:auto;border-radius:8px;background:#f0f4f1}
+@media(max-width:380px){.scorer-row{grid-template-columns:minmax(0,1fr) 58px}.scorer-row button{grid-column:1/-1}}

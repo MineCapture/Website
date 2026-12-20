@@ -1,3 +1,5 @@
+import {mountBranding} from './branding-ui.js';
+import {mountHistory} from './social-ui.js';
 import {getOwnerSession,storeOwnerSession,clearOwnerSession,getSelectedClub,selectClub} from './owner-session.js';
 import {mountAwardEditor} from './award-editor.js';
 import {CODE_PATTERN,makeCode,duplicateClubWarning} from './club-config.js';
@@ -26,9 +28,9 @@ export function ownershipUI({html,request,error,success,back,onCreated,demo,onOw
   teamName.oninput=updateTeam;
  }
  function create(){
-  wrap('Create a club','<form id="createClub"><section class="card"><h2>Club details</h2>'+input('clubName','Club name','required maxlength="100" placeholder="e.g. Stokesley Hockey Club"')+code('clubCode','Club code')+'<p class="muted">Use this code to access Club Management.</p>'+input('email','Club recovery email','type="email" required maxlength="254"')+'<p class="muted">Use a mailbox the club can retain access to.</p><div id="duplicateWarning" class="notice" hidden><strong>A similar club already exists.</strong><p>If it is your club, use Club Management instead.</p><label class="check-row"><input id="differentClub" type="checkbox">This is a genuinely different club</label></div></section><section class="card"><h2>First team</h2>'+team()+'<button class="wide" type="submit">Create club</button></section></form>');
-  const editor=mountAwardEditor('createAwardEditor');showPass();suggestCode();
-  form('createClub',async b=>{try{checkEmail(await request('/ownership/create',{...teamData(b,editor),confirmDuplicate:document.getElementById('differentClub').checked}),'Open the verification link to finish creating your club and first team.');}catch(e){if(e.message===duplicateClubWarning){const w=document.getElementById('duplicateWarning');w.hidden=false;w.scrollIntoView({block:'center'});return;}throw e;}});
+  wrap('Create a club','<form id="createClub"><section class="card"><h2>Club details</h2>'+input('clubName','Club name','required maxlength="100" placeholder="e.g. Stokesley Hockey Club"')+code('clubCode','Club code')+'<p class="muted">Use this code to access Club Management.</p>'+input('email','Club recovery email','type="email" required maxlength="254"')+'<p class="muted">Use a mailbox the club can retain access to.</p><div id="duplicateWarning" class="notice" hidden><strong>A similar club already exists.</strong><p>If it is your club, use Club Management instead.</p><label class="check-row"><input id="differentClub" type="checkbox">This is a genuinely different club</label></div></section><section class="card"><h2>Club branding (optional)</h2><div id="createBranding"></div></section><section class="card"><h2>First team</h2>'+team()+'<button class="wide" type="submit">Create club</button></section></form>');
+  const editor=mountAwardEditor('createAwardEditor'),branding=mountBranding('createBranding',undefined,()=>document.getElementById('clubName').value);showPass();suggestCode();
+  form('createClub',async b=>{try{checkEmail(await request('/ownership/create',{...teamData(b,editor),preferences:branding.read(),confirmDuplicate:document.getElementById('differentClub').checked}),'Open the verification link to finish creating your club and first team.');}catch(e){if(e.message===duplicateClubWarning){const w=document.getElementById('duplicateWarning');w.hidden=false;w.scrollIntoView({block:'center'});return;}throw e;}});
  }
  function recover(byTeam=false,requestedCode=''){
   const identifier=input('identifier','Club code or recovery email','required maxlength="254" value="'+escape(requestedCode||localStorage.getItem(clubKey)||'')+'" placeholder="e.g. stokesley or club@example.com" autocapitalize="none" autocomplete="username" spellcheck="false"');
@@ -62,9 +64,16 @@ export function ownershipUI({html,request,error,success,back,onCreated,demo,onOw
   const heading='<p>'+escape(club.name)+' · Club code <strong>'+escape(club.code||'')+'</strong></p>';
   const selected=d.teams.find(t=>t.slug===teamCode);
   const list=()=>navigate('club');
-  if(view==='team'&&selected){
-   wrap(escape(selected.name),heading+'<section class="card"><h2>Team access</h2><p>Team code: <strong>'+escape(selected.slug)+'</strong></p>'+btn('openTeam','Open Team Dashboard','wide')+'<details class="inline-details"><summary>Reset team passphrase</summary><form id="resetPass">'+pass()+'<button class="wide" type="submit">Reset passphrase</button></form></details></section><section class="card"><h2>Award categories</h2><p class="muted">Changes apply to future sessions only.</p><form id="ownerAwards"><div id="ownerAwardEditor"></div><button class="wide" type="submit">Save categories</button></form></section>','Back to club management',list);
-   showPass();wire('openTeam',()=>onTeam(selected.slug));const editor=mountAwardEditor('ownerAwardEditor',selected.awards);
+  if(view==='branding'){
+   wrap('Club branding & sharing',heading+'<section class="card"><form id="brandForm"><div id="clubBranding"></div><button class="wide" type="submit">Save club preferences</button></form></section>','Back to club management',list);
+   const branding=mountBranding('clubBranding',d.preferences,club.name,d.teams);
+   form('brandForm',async()=>{await request('/ownership/preferences',{preferences:branding.read()});await dashboard('branding');success('Club preferences saved.');});
+  }else if(view==='history'&&selected){
+   wrap('Past matches',heading+'<p>'+escape(selected.name)+'</p><div id="clubHistory"></div>','Back to club management',list);
+   await mountHistory({host:'clubHistory',load:offset=>request('/ownership/history',{teamCode:selected.slug,offset}),team:{clubName:club.name,name:selected.name},prefs:d.preferences,onDelete:id=>request('/ownership/delete-match',{teamCode:selected.slug,id})});
+  }else if(view==='team'&&selected){
+   wrap(escape(selected.name),heading+'<section class="card"><h2>Team access</h2><p>Team code: <strong>'+escape(selected.slug)+'</strong></p>'+btn('openTeam','Open Team Dashboard','wide')+btn('teamHistory','Past matches','secondary wide')+'<details class="inline-details"><summary>Reset team passphrase</summary><form id="resetPass">'+pass()+'<button class="wide" type="submit">Reset passphrase</button></form></details></section><section class="card"><h2>Award categories</h2><p class="muted">Changes apply to future sessions only.</p><form id="ownerAwards"><div id="ownerAwardEditor"></div><button class="wide" type="submit">Save categories</button></form></section>','Back to club management',list);
+   showPass();wire('openTeam',()=>onTeam(selected.slug));wire('teamHistory',()=>navigate('club-history',selected.slug));const editor=mountAwardEditor('ownerAwardEditor',selected.awards);
    form('resetPass',async b=>{if(!confirm('Reset this team’s passphrase? The previous passphrase will stop working.'))return;await request('/ownership/reset',{teamCode:selected.slug,passcode:b.passcode});await dashboard('team',selected.slug);success('Team passphrase reset.');});
    form('ownerAwards',async()=>{await request('/ownership/awards',{teamCode:selected.slug,awards:editor.read()});await dashboard('team',selected.slug);success('Award categories saved.');});
   }else if(view==='add'){
@@ -79,8 +88,8 @@ export function ownershipUI({html,request,error,success,back,onCreated,demo,onOw
     wire('revokeDevices',async()=>{if(!confirm('Sign out all other devices from this club and invalidate outstanding links? Other clubs on those devices will not be affected.'))return;try{await request('/ownership/revoke-devices',{});}catch(e){if(e.message==='Fresh email verification required.')await dashboard('settings');throw e;}await dashboard('settings');success('Other devices signed out.');});
    }else wire('freshVerify',()=>recover(false,club.code));
   }else{
-   wrap('Club Management',heading+(clubs.length>1?btn('switchClub','Switch club','secondary wide'):'')+'<section class="card"><div class="section-heading"><h2>Teams</h2>'+btn('addSquad','+ Add team','')+'</div>'+d.teams.map((t,i)=>'<div class="team-item"><div><strong>'+escape(t.name)+'</strong><small>'+escape(t.slug)+'</small></div>'+btn('manage-'+i,'Manage','secondary')+'</div>').join('')+'</section><section class="card settings-link">'+btn('clubSettings','Club settings','secondary wide')+'</section>'+btn('ownerLogout','Sign out of Club Management','text-button wide'));
-   wire('switchClub',()=>navigate('club-select'));wire('addSquad',()=>navigate('club-add'));wire('clubSettings',()=>navigate('club-settings'));d.teams.forEach((t,i)=>wire('manage-'+i,()=>navigate('club-team',t.slug)));
+   wrap('Club Management',heading+(clubs.length>1?btn('switchClub','Switch club','secondary wide'):'')+'<section class="card"><div class="section-heading"><h2>Teams</h2>'+btn('addSquad','+ Add team','')+'</div>'+d.teams.map((t,i)=>'<div class="team-item"><div><strong>'+escape(t.name)+'</strong><small>'+escape(t.slug)+'</small></div>'+btn('manage-'+i,'Manage','secondary')+'</div>').join('')+'</section><section class="card settings-link">'+btn('brandingSettings','Club branding & sharing','secondary wide')+btn('clubSettings','Club settings','secondary wide')+'</section>'+btn('ownerLogout','Sign out of Club Management','text-button wide'));
+   wire('switchClub',()=>navigate('club-select'));wire('addSquad',()=>navigate('club-add'));wire('clubSettings',()=>navigate('club-settings'));wire('brandingSettings',()=>navigate('club-branding'));d.teams.forEach((t,i)=>wire('manage-'+i,()=>navigate('club-team',t.slug)));
    wire('ownerLogout',logout);
   }
  }
