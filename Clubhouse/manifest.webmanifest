@@ -1,0 +1,15 @@
+{
+  "id":"./",
+  "name":"Clubhouse — Post-match voting",
+  "short_name":"Clubhouse",
+  "description":"Anonymous post-match awards for sports teams",
+  "start_url":"./",
+  "scope":"./",
+  "display":"standalone",
+  "background_color":"#f0f4f1",
+  "theme_color":"#10251f",
+  "icons":[
+    {"src":"icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},
+    {"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}
