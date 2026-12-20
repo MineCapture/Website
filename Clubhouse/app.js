@@ -1,3 +1,4 @@
+import {getOwnerSession,clearOwnerSession,getSelectedClub,selectClub} from './owner-session.js';
 import {CODE_PATTERN} from './club-config.js';
 import {mountAwardEditor} from './award-editor.js';
 import {demoAwardConfig} from './award-config.js';
@@ -82,7 +83,7 @@ async function mock(path,b){
 async function request(path,b){
  if(demo)return path.startsWith('/ownership/')?demoOwnership(path,b):mock(path,b);
  const headers={};if(path.startsWith('/admin/')){headers.Authorization='Bearer '+secret;headers['X-Team']=teamSlug;}
- if(path.startsWith('/ownership/')&&sessionStorage.getItem('clubhouse-owner-token'))headers.Authorization='Bearer '+sessionStorage.getItem('clubhouse-owner-token');
+ if(path.startsWith('/ownership/')){const owner=getOwnerSession();if(owner){headers.Authorization='Bearer '+owner.token;const club=getSelectedClub();if(club)headers['X-Club']=club;}}
  if(b!==undefined)headers['Content-Type']='application/json';
  const res=await fetch(apiBase+path,{method:b===undefined?'GET':'POST',headers,body:b===undefined?undefined:JSON.stringify(b),cache:'no-store'});
  const data=await res.json();if(!res.ok){const e=Error(data.error||'Request failed.');e.status=res.status;throw e;}return data;
@@ -91,17 +92,18 @@ const menu=document.getElementById('navMenu'),context=document.getElementById('i
 function updateHeader(){
  const ownerView=role==='ownership';
  const current=ownerView?ownerAuth:teamAuth||ownerAuth;
- context.textContent=role==='vote'?'Anonymous voting':ownerView&&!ownerAuth&&teamAuth?teamAuth.clubName+' · '+teamAuth.name+' | Club sign-in required':current?(current===ownerAuth?current.name+' · Club Management':current.clubName+' · '+current.name):'Not signed in';
+ context.textContent=role==='vote'?'Anonymous voting':ownerView&&!ownerAuth&&teamAuth?teamAuth.clubName+' · '+teamAuth.name+' | Club sign-in required':current?(current===ownerAuth?(current.choose?'Club Management · Select club':current.name+' · Club Management'):current.clubName+' · '+current.name):'Not signed in';
  menu.hidden=role==='vote';menu.open=false;
  const items=[['home','Home'],['dashboard','Team Dashboard'],...(teamAuth?[['switch','Switch team']]:[]),['club','Club Management']];
  if(teamAuth)items.push(['signout-team','Sign out of team']);
- if(ownerAuth)items.push(['signout-club','Sign out of club']);
+ if(ownerAuth?.clubCount>1)items.push(['club-select','Switch club']);
+ if(getOwnerSession())items.push(['signout-club','Sign out of Club Management']);
  document.getElementById('navItems').innerHTML=items.map(([v,label])=>'<button type="button" data-nav="'+v+'">'+label+'</button>').join('');
  document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=async()=>{
   menu.open=false;const v=b.dataset.nav;
   if(v==='switch'){signOutTeam();go('login');}
   else if(v==='signout-team'){signOutTeam();go('home');}
-  else if(v==='signout-club'){try{await request('/ownership/logout',{});}catch(e){error(e);}finally{sessionStorage.removeItem('clubhouse-owner-token');ownerAuth=null;go('home');}}
+  else if(v==='signout-club'){try{await request('/ownership/logout',{});}catch(e){if(e.status!==401){error(e);return;}}clearOwnerSession();ownerAuth=null;go('home');}
   else go(v);
  });
 }
@@ -121,6 +123,7 @@ function go(v,detail=''){
  history.pushState({},'',u);readRoute();window.scrollTo(0,0);return render();
 }
 window.onpopstate=()=>{readRoute();render();};
+window.addEventListener('storage',e=>{if(e.key==='clubhouse-owner-session-v10'&&(role==='ownership'||role==='home')){ownerAuth=null;render();}});
 window.addEventListener('hashchange',()=>{readRoute();render();});
 function shareURL(s){const u=new URL(location.href);u.search='';u.hash='';u.searchParams.set('team',teamSlug);u.searchParams.set('vote',s.id);return u.href;}
 function html(markup){clearInterval(refreshTimer);refreshTimer=null;root.innerHTML=notice()+'<div id="error"></div>'+markup;updateHeader();}
@@ -134,8 +137,8 @@ async function render(){try{
  if(role==='ownership'){
   if(view==='create'){ownership.create();return;}
   if(view==='recover-team'){ownership.recover(true);return;}
-  if(!sessionStorage.getItem('clubhouse-owner-token')){ownerAuth=null;ownership.recover();return;}
-  await ownership.dashboard(view==='club-add'?'add':view==='club-settings'?'settings':view==='club-team'?'team':'list',new URLSearchParams(location.search).get('manage'));return;
+  if(!getOwnerSession()){ownerAuth=null;ownership.recover();return;}
+  await ownership.dashboard(view==='club-add'?'add':view==='club-settings'?'settings':view==='club-team'?'team':view==='club-select'?'select':'list',new URLSearchParams(location.search).get('manage'));return;
  }
  if(role==='admin'){
   if(view==='login'){login();return;}
@@ -144,7 +147,7 @@ async function render(){try{
   await admin();return;
  }
  if(secret){try{state=await request('/admin/state');teamAuth=state.team;}catch(e){signOutTeam();}}
- if(sessionStorage.getItem('clubhouse-owner-token')){try{ownerAuth=(await request('/ownership/state')).club;}catch(e){sessionStorage.removeItem('clubhouse-owner-token');ownerAuth=null;}}
+ if(getOwnerSession()){try{const {clubs}=await request('/ownership/clubs');const active=clubs.find(c=>c.code===getSelectedClub())||(clubs.length===1?clubs[0]:null);if(active){selectClub(active.code);ownerAuth={...(await request('/ownership/state')).club,clubCount:clubs.length};}else{selectClub('');ownerAuth={choose:true,clubCount:clubs.length};}}catch(e){if(e.status===401)clearOwnerSession();ownerAuth=null;}}else ownerAuth=null;
  html('<h1>Post-match voting</h1><section class="card home-card"><div class="home-title"><h2>Team Dashboard</h2></div><p>'+(teamAuth?'Signed in to '+escape(teamAuth.name)+' · '+escape(teamAuth.clubName):'Start voting, share voting links and reveal results.')+'</p>'+button('captain',teamAuth?'Open Team Dashboard':'Sign into your team','wide')+'</section><section class="card home-card"><div class="home-title"><h2>Club Management</h2></div><p>Manage teams, award categories and team access.</p>'+button('clubOwner','Manage your club','secondary wide')+'</section><div class="new-club"><span>New to Clubhouse?</span> '+button('createClub','Create a club','text-button')+'</div>');
  click('captain',()=>go('dashboard'));click('createClub',()=>go('create'));click('clubOwner',()=>go('club'));
  }catch(e){if(role==='admin'&&e.status===401){signOutTeam();login();error(e);return;}html('<section class="card"><h2>Unable to load</h2><p>'+escape(e.message)+'</p>'+button('retry','Try again','wide')+button('home','Home','secondary wide')+'</section>');click('retry',render);click('home',()=>go('home'));}
