@@ -28,3 +28,16 @@ header{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;g
 .err:not(:empty){margin-bottom:14px}.danger-section summary{color:#9b3529}.player-row:first-of-type{margin-top:8px}.award-actions button{min-height:44px}
 @media(max-width:420px){header{padding:12px 16px}.mark{font-size:22px;padding:7px}.brand{gap:8px}.brand small{font-size:9px;letter-spacing:1px}.card{padding:18px}.section-heading button{padding:8px 11px}.player-actions{gap:5px}.player-actions button{font-size:12px;padding:7px}}
 .settings-row{border-top:1px solid var(--line);padding:16px 0 0;margin-top:16px}.settings-row h2{font-size:17px}
+
+/* v0.10.1 — match sharing */
+.share-section{border-top:1px solid var(--line);padding-top:20px;margin-top:20px}
+.share-section h2{font-size:18px;margin:0 0 12px}
+a.button.whatsapp{background:#176b4b;color:white;margin-top:0}
+.share-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+.share-actions #share{grid-column:1/-1}
+.share-actions button{padding:12px 8px}
+.qr-panel{padding:16px 12px;margin:12px 0;border:1px solid var(--line);border-radius:12px;text-align:center;background:#f6faf7}
+.qr-panel p{margin:0 0 8px;font-size:14px}
+.qr-panel canvas{display:block;width:min(100%,320px);height:auto;image-rendering:pixelated;margin:0 auto}
+.share-section .linkbox{margin:12px 0 8px;overflow-wrap:anywhere}
+.vote-form-link{display:block;text-align:center;font-weight:650;color:var(--green);padding:9px 0;font-size:14px;text-underline-offset:3px}
