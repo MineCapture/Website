@@ -1,3 +1,4 @@
+import {CODE_PATTERN} from './club-config.js';
 import {mountAwardEditor} from './award-editor.js';
 import {demoAwardConfig} from './award-config.js';
 import {ownershipUI} from './ownership-ui.js';
@@ -8,17 +9,18 @@ const root=document.querySelector('#app'),nav=document.querySelector('#nav');
 const apiBase=(window.HOCKEY_API||'').replace(/\/$/,'');
 const demo=!apiBase;
 const tokenKey='clubhouse-device-v1';
-const params=new URLSearchParams(location.search);
-let teamSlug=params.get('team')||window.HOCKEY_TEAM||'stokesley';
+const params=new URLSearchParams(location.search),lastTeamKey='clubhouse-last-team';
+let teamSlug=params.get('team')||localStorage.getItem(lastTeamKey)||window.HOCKEY_TEAM||(demo?'stokesley':'');
 const adminKey=()=> 'clubhouse-admin:'+teamSlug;
 const demoClub=()=>demoClubFor(teamSlug);
 const demoKey=()=> 'clubhouse-demo-v6:'+demoClub();
 const defaultAwards=()=>[{id:'motm',label:'Man of the Match',icon:'🏆',position:1},{id:'dotd',label:'Dick of the Day',icon:'🍆',position:2}];
 let refreshTimer=null;
-let role=params.has('captain')?'admin':params.has('vote')?'vote':'home', id=params.get('vote'), secret=sessionStorage.getItem(adminKey())||'', state=null, votes=[], stage=0, steps=[];
+let role='home',view='home',id=params.get('vote'),secret=sessionStorage.getItem(adminKey())||'',state=null,votes=[],stage=0,steps=[],teamAuth=null,ownerAuth=null;
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const notice=()=>demo?'<div class="notice"><strong>Demo mode</strong> · Data stays in this browser. Live voting requires the Cloudflare backend.</div>':'';
 const error=e=>{let el=document.querySelector('#error');if(!el){el=document.createElement('div');el.id='error';root.prepend(el);}el.className='err';el.textContent=e.message||String(e);};
+const success=message=>{const el=document.getElementById('error');if(el){el.className='success-message';el.textContent=message;}};
 const button=(id,label,cls='')=>'<button type="button" id="'+id+'" class="'+cls+'">'+label+'</button>';
 const click=(id,fn)=>{const el=document.getElementById(id);if(el)el.onclick=async()=>{try{el.disabled=true;await fn();}catch(e){error(e);}finally{el.disabled=false;}};};
 function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
@@ -30,13 +32,13 @@ function demoData(){
   let legacy=null;try{legacy=JSON.parse(localStorage.getItem('clubhouse-demo-v5:'+club)||(club==='stokesley'?(localStorage.getItem('clubhouse-demo-v3')||localStorage.getItem('clubhouse-demo-v1')):null)||'null');}catch{}
   base={players:playerList(legacy?.players||[]),teams:{}};
   if(legacy){
-   const row={team:{slug:club,name:legacy.team?.name||club,clubName:club==='stokesley'?'Stokesley Hockey Club':club},awards:legacy.awards||defaultAwards(),session:legacy.session||null,ballots:legacy.ballots||[]};
+   const row={team:{slug:club,name:legacy.team?.name||club,clubName:club==='stokesley'?'Stokesley Hockey Club':club,clubCode:club},awards:legacy.awards||defaultAwards(),session:legacy.session||null,ballots:legacy.ballots||[]};
    if(!legacy.ballots&&legacy.session&&legacy.votes?.every(v=>v.motm_player_id&&v.dotd_player_id))row.ballots=legacy.votes.map(v=>({deviceToken:v.device_token,nominations:['motm','dotd'].map(c=>({awardId:c,playerId:v[c+'_player_id'],reason:v[c+'_reason']}))}));
    else if(!legacy.ballots)row.session=null;
    base.teams[club]=row;
   }
  }
- const row=base.teams[teamSlug]||{team:{slug:teamSlug,name:teamSlug==='stokesley'?'Stokesley Hockey 1st XI':teamSlug==='stokesley-2'?'Stokesley Hockey 2nd XI':teamSlug,clubName:club==='stokesley'?'Stokesley Hockey Club':club},awards:defaultAwards(),session:null,ballots:[]};
+ const row=base.teams[teamSlug]||{team:{slug:teamSlug,name:teamSlug==='stokesley'?'Stokesley Hockey 1st XI':teamSlug==='stokesley-2'?'Stokesley Hockey 2nd XI':teamSlug,clubName:club==='stokesley'?'Stokesley Hockey Club':club,clubCode:club},awards:defaultAwards(),session:null,ballots:[]};
  if(row.session&&!row.session.awards)row.session.awards=structuredClone(row.awards);
  const d={...row,players:playerList(base.players),allTeams:base.teams,clubName:base.clubName,email:base.email,epoch:base.epoch};save(d);return d;
 }
@@ -49,7 +51,7 @@ async function mock(path,b){
   if(publicAdd&&!b.confirmSimilar&&(possibleExisting(p.name,d.players).length||(p.nickname&&possibleExisting(p.nickname,d.players).length)))throw Error('Check similar names before adding.');
   d.players.push(p);save(d);return {player:p};};
  if(path.startsWith('/admin/')&&secret!==(d.passcode||'demo'))throw Error('Incorrect team passphrase. Existing demo teams use demo.');
- if(path==='/admin/state')return {team:d.team,session:s,count:d.ballots.length,players:playerList(d.players),awards:s?.awards||d.awards,configuredAwards:d.awards};
+ if(path==='/admin/state')return {team:{...d.team,clubCode:demoClub()},session:s,count:d.ballots.length,players:playerList(d.players),awards:s?.awards||d.awards,configuredAwards:d.awards};
  if(path==='/admin/awards'){d.awards=demoAwardConfig(b.awards,d.awards);save(d);return {ok:true};}
  if(path==='/admin/player/add')return add();
  if(path==='/admin/player/edit'){const p=getPlayer(b.playerId),next=normalisePlayer({...b,id:p.id});
@@ -83,24 +85,69 @@ async function request(path,b){
  if(path.startsWith('/ownership/')&&sessionStorage.getItem('clubhouse-owner-token'))headers.Authorization='Bearer '+sessionStorage.getItem('clubhouse-owner-token');
  if(b!==undefined)headers['Content-Type']='application/json';
  const res=await fetch(apiBase+path,{method:b===undefined?'GET':'POST',headers,body:b===undefined?undefined:JSON.stringify(b),cache:'no-store'});
- const data=await res.json();if(!res.ok)throw Error(data.error||'Request failed.');return data;
+ const data=await res.json();if(!res.ok){const e=Error(data.error||'Request failed.');e.status=res.status;throw e;}return data;
 }
-function go(r){role=r;const u=new URL(location.href);u.search='';u.hash='';u.searchParams.set('team',teamSlug);if(r==='admin')u.searchParams.set('captain','1');if(r==='vote'&&id)u.searchParams.set('vote',id);history.pushState({},'',u);render();}
-nav.onclick=()=>go(role==='admin'||role==='ownership'?'home':'admin');
-window.onpopstate=()=>location.reload();
-window.addEventListener('hashchange',()=>location.reload());
-function shareURL(s){const u=new URL(location.href);u.search='';u.searchParams.set('team',teamSlug);u.searchParams.set('vote',s.id);return u.href;}
-function html(markup){clearInterval(refreshTimer);refreshTimer=null;root.innerHTML=notice()+'<div id="error"></div>'+markup;nav.textContent=role==='admin'||role==='ownership'?'Home':'Team controls';}
-const ownership=ownershipUI({html,request,error,demo,back:()=>go('home'),onCreated:code=>{teamSlug=code;secret='';go('admin');}});
-function openOwnership(view){role='ownership';ownership[view]();}
+const menu=document.getElementById('navMenu'),context=document.getElementById('identity');
+function updateHeader(){
+ const ownerView=role==='ownership';
+ const current=ownerView?ownerAuth:teamAuth||ownerAuth;
+ context.textContent=role==='vote'?'Anonymous voting':ownerView&&!ownerAuth&&teamAuth?teamAuth.clubName+' · '+teamAuth.name+' | Club sign-in required':current?(current===ownerAuth?current.name+' · Club Management':current.clubName+' · '+current.name):'Not signed in';
+ menu.hidden=role==='vote';menu.open=false;
+ const items=[['home','Home'],['dashboard','Team Dashboard'],...(teamAuth?[['switch','Switch team']]:[]),['club','Club Management']];
+ if(teamAuth)items.push(['signout-team','Sign out of team']);
+ if(ownerAuth)items.push(['signout-club','Sign out of club']);
+ document.getElementById('navItems').innerHTML=items.map(([v,label])=>'<button type="button" data-nav="'+v+'">'+label+'</button>').join('');
+ document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=async()=>{
+  menu.open=false;const v=b.dataset.nav;
+  if(v==='switch'){signOutTeam();go('login');}
+  else if(v==='signout-team'){signOutTeam();go('home');}
+  else if(v==='signout-club'){try{await request('/ownership/logout',{});}catch(e){error(e);}finally{sessionStorage.removeItem('clubhouse-owner-token');ownerAuth=null;go('home');}}
+  else go(v);
+ });
+}
+function signOutTeam(){sessionStorage.removeItem(adminKey());secret='';teamAuth=null;state=null;}
+function readRoute(){
+ const p=new URLSearchParams(location.search);const next=p.get('team')||localStorage.getItem(lastTeamKey)||window.HOCKEY_TEAM||(demo?'stokesley':'');
+ if(next!==teamSlug){teamSlug=next;teamAuth=null;state=null;secret=sessionStorage.getItem(adminKey())||'';}
+ id=p.get('vote');view=id?'vote':p.get('view')||(p.has('captain')?'dashboard':'home');
+ role=view==='vote'?'vote':view.startsWith('club')||view==='create'||view==='recover-team'?'ownership':view==='home'?'home':'admin';
+}
+function go(v,detail=''){
+ const u=new URL(location.href);u.search='';u.hash='';
+ if(teamSlug)u.searchParams.set('team',teamSlug);
+ if(v!=='home')u.searchParams.set('view',v);
+ if(detail)u.searchParams.set('manage',detail);
+ if(v==='vote'&&id)u.searchParams.set('vote',id);
+ history.pushState({},'',u);readRoute();window.scrollTo(0,0);return render();
+}
+window.onpopstate=()=>{readRoute();render();};
+window.addEventListener('hashchange',()=>{readRoute();render();});
+function shareURL(s){const u=new URL(location.href);u.search='';u.hash='';u.searchParams.set('team',teamSlug);u.searchParams.set('vote',s.id);return u.href;}
+function html(markup){clearInterval(refreshTimer);refreshTimer=null;root.innerHTML=notice()+'<div id="error"></div>'+markup;updateHeader();}
+const ownership=ownershipUI({html,request,error,success,demo,back:()=>go('home'),onOwner:club=>{ownerAuth=club;updateHeader();},onCreated:code=>{signOutTeam();teamSlug=code;localStorage.setItem(lastTeamKey,code);go('login');},onTeam:code=>{if(code!==teamSlug){signOutTeam();teamSlug=code;secret=sessionStorage.getItem(adminKey())||'';}go('dashboard');},navigate:go});
+function openOwnership(v){go(v==='create'?'create':v==='recover'?'recover-team':'club');}
 async function render(){try{
+ clearInterval(refreshTimer);refreshTimer=null;
  const verification=new URLSearchParams(location.hash.slice(1)).get('verify');
  if(verification){role='ownership';ownership.verify(verification);return;}
- if(role==='admin'){await admin();return;}
  if(role==='vote'){await ballot();return;}
- html('<h1>Post-match voting</h1><p>Vote in your post-match awards.</p><section class="card"><h2>Ready to vote?</h2><p>Open the voting link shared by your team.</p>'+button('captain','Team controls','secondary wide')+button('createClub','Create a club and team','wide')+button('clubOwner','Manage club ownership','secondary wide')+'</section>');
- click('captain',()=>go('admin'));click('createClub',()=>openOwnership('create'));click('clubOwner',()=>openOwnership(sessionStorage.getItem('clubhouse-owner-token')?'dashboard':'recover'));
- }catch(e){html('<section class="card"><h2>Unable to load</h2><p>'+escape(e.message)+'</p>'+button('retry','Try again','wide')+'</section>');click('retry',render);}
+ if(role==='ownership'){
+  if(view==='create'){ownership.create();return;}
+  if(view==='recover-team'){ownership.recover(true);return;}
+  if(!sessionStorage.getItem('clubhouse-owner-token')){ownerAuth=null;ownership.recover();return;}
+  await ownership.dashboard(view==='club-add'?'add':view==='club-settings'?'settings':view==='club-team'?'team':'list',new URLSearchParams(location.search).get('manage'));return;
+ }
+ if(role==='admin'){
+  if(view==='login'){login();return;}
+  if(!secret){login();return;}
+  if(view==='players'||view==='awards'||view==='review'){const next=await request('/admin/state');state=next;teamAuth=next.team;if(view==='players')await managePlayers();else if(view==='awards')await manageAwards();else if(state.session?.status==='closed')await review();else await admin();return;}
+  await admin();return;
+ }
+ if(secret){try{state=await request('/admin/state');teamAuth=state.team;}catch(e){signOutTeam();}}
+ if(sessionStorage.getItem('clubhouse-owner-token')){try{ownerAuth=(await request('/ownership/state')).club;}catch(e){sessionStorage.removeItem('clubhouse-owner-token');ownerAuth=null;}}
+ html('<h1>Post-match voting</h1><section class="card home-card"><div class="home-title"><h2>Team Dashboard</h2></div><p>'+(teamAuth?'Signed in to '+escape(teamAuth.name)+' · '+escape(teamAuth.clubName):'Start voting, share voting links and reveal results.')+'</p>'+button('captain',teamAuth?'Open Team Dashboard':'Sign into your team','wide')+'</section><section class="card home-card"><div class="home-title"><h2>Club Management</h2></div><p>Manage teams, award categories and team access.</p>'+button('clubOwner','Manage your club','secondary wide')+'</section><div class="new-club"><span>New to Clubhouse?</span> '+button('createClub','Create a club','text-button')+'</div>');
+ click('captain',()=>go('dashboard'));click('createClub',()=>go('create'));click('clubOwner',()=>go('club'));
+ }catch(e){if(role==='admin'&&e.status===401){signOutTeam();login();error(e);return;}html('<section class="card"><h2>Unable to load</h2><p>'+escape(e.message)+'</p>'+button('retry','Try again','wide')+button('home','Home','secondary wide')+'</section>');click('retry',render);click('home',()=>go('home'));}
 }
 function nomination(c,title,icon){
  return '<section class="card"><div class="award '+c+'"><span>'+icon+'</span><div><h2>'+title+'</h2><small>Choose a nominee</small></div></div><div id="'+c+'Picker"><label for="'+c+'Search">Search for a person</label><input id="'+c+'Search" maxlength="80" placeholder="Name or nickname" autocomplete="off"><div class="candidate-list" id="'+c+'Suggestions"></div>'+button(c+'Add',"The person I want isn't listed",'secondary wide')+'<div id="'+c+'New" class="new-nominee" hidden><label for="'+c+'NewFirst">First name / known name</label><input id="'+c+'NewFirst" maxlength="80" autocomplete="off"><label for="'+c+'NewLast">Last name (optional)</label><input id="'+c+'NewLast" maxlength="80" autocomplete="off"><label for="'+c+'NewNickname">Nickname (optional)</label><input id="'+c+'NewNickname" maxlength="80" autocomplete="off"><p class="muted">This person will be saved to the shared club player list.</p><div id="'+c+'Similar"></div><div class="row">'+button(c+'Cancel','Cancel','secondary')+button(c+'Save','Add and select')+'</div></div></div><div id="'+c+'Selected" class="selected-person" hidden><div><small>Selected nominee</small><strong id="'+c+'SelectedName"></strong></div>'+button(c+'Change','Change','secondary')+'</div><label for="'+c+'Reason">Reason</label><textarea id="'+c+'Reason" name="'+c+'Reason" maxlength="500" placeholder="Why have you nominated them?" required></textarea></section>';
@@ -191,61 +238,72 @@ function showClosed(){
 }
 function thanks(){html('<section class="card success"><div class="tick">✓</div><h1>Votes submitted</h1><p>Thanks! Your votes are anonymous. The team organiser will reveal the results.</p>'+(demo?button('anotherDemo','Simulate another voter','secondary wide'):'')+'</section>');click('anotherDemo',()=>{localStorage.removeItem(tokenKey);localStorage.removeItem('clubhouse-voted-'+id);ballot();});}
 function login(){
- html('<h1>Team access</h1><section class="card"><form id="login"><label for="teamSlug">Team code</label><input id="teamSlug" required maxlength="60" pattern="[a-z0-9][a-z0-9-]{1,59}" value="'+escape(teamSlug)+'" autocomplete="off"><label for="password">Team passphrase</label><input id="password" type="password" required autocomplete="current-password" placeholder="'+(demo?'demo':'Enter team passphrase')+'"><button class="wide">Continue</button></form>'+button('forgotPass','Forgot team passphrase?','secondary wide')+'</section>');
- click('forgotPass',()=>openOwnership('recover'));
- document.querySelector('#login').onsubmit=async e=>{e.preventDefault();teamSlug=document.querySelector('#teamSlug').value.trim().toLowerCase();secret=document.querySelector('#password').value;
-  const u=new URL(location.href);u.searchParams.set('captain','1');u.searchParams.set('team',teamSlug);history.replaceState({},'',u);
-  try{await request('/admin/state');sessionStorage.setItem(adminKey(),secret);await admin();}catch(e){secret='';error(e);}
+ teamAuth=null;
+ html('<h1>Team sign-in</h1><section class="card"><form id="login"><label for="teamSlug">Team code</label><input id="teamSlug" required maxlength="60" pattern="'+CODE_PATTERN+'" value="'+escape(teamSlug)+'" autocapitalize="none" autocomplete="off" spellcheck="false"><label for="password">Team passphrase</label><div class="password-row"><input id="password" type="password" required autocomplete="current-password" placeholder="'+(demo?'demo':'Enter team passphrase')+'">'+button('showPassword','Show','secondary')+'</div><button class="wide" type="submit">Sign in</button></form>'+button('forgotPass','Forgot team passphrase?','text-button wide')+'</section>'+button('loginHome','Back to home','text-button wide'));
+ click('showPassword',()=>{const i=document.getElementById('password'),b=document.getElementById('showPassword');i.type=i.type==='password'?'text':'password';b.textContent=i.type==='password'?'Show':'Hide';});
+ click('forgotPass',()=>go('recover-team'));click('loginHome',()=>go('home'));
+ document.querySelector('#login').onsubmit=async e=>{e.preventDefault();const submit=e.target.querySelector('[type=submit]')||e.target.querySelector('button.wide');submit.disabled=true;
+  const next=document.querySelector('#teamSlug').value.trim().toLowerCase();if(next!==teamSlug)signOutTeam();teamSlug=next;secret=document.querySelector('#password').value;
+  try{state=await request('/admin/state');teamAuth=state.team;sessionStorage.setItem(adminKey(),secret);localStorage.setItem(lastTeamKey,teamSlug);go('dashboard');}catch(e){signOutTeam();error(e);submit.disabled=false;}
  };
 }
 async function admin(){
  if(!secret){login();return;}
- try{state=await request('/admin/state');}catch(e){sessionStorage.removeItem(adminKey());secret='';login();error(e);return;}
+ try{state=await request('/admin/state');teamAuth=state.team;localStorage.setItem(lastTeamKey,teamSlug);}catch(e){signOutTeam();login();error(e);return;}
  const s=state.session;
- const awardSettings='<section class="card"><div class="row roster-header"><div><h2>Award categories</h2><span class="muted">'+state.configuredAwards.length+' categories</span></div>'+button('manageAwards','Manage awards','secondary')+'</div></section>';
- const roster='<section class="card"><div class="row roster-header"><div><h2>Club player list</h2><span class="muted">'+state.players.length+' regular players</span></div>'+button('managePlayers','Manage players','secondary')+'</div></section>';
+ const awardSettings='<div class="settings-row"><div class="row roster-header"><div><h2>Award categories</h2><span class="muted">'+state.configuredAwards.length+' categories</span></div>'+button('manageAwards','Manage awards','secondary')+'</div></div>';
+ const roster='<div class="settings-row"><div class="row roster-header"><div><h2>Club player list</h2><span class="muted">'+state.players.length+' regular players</span></div>'+button('managePlayers','Manage players','secondary')+'</div></div>';
 
  if(!s){
-  html('<h1>Team dashboard</h1><p>'+escape(state.team.clubName)+' · '+escape(state.team.name)+'</p><section class="card"><h2>Start voting</h2><label for="matchDate">Match date</label><input id="matchDate" type="date" value="'+localDate()+'"><label for="opposition">Opposition (optional)</label><input id="opposition" maxlength="100" placeholder="e.g. York">'+button('create','Open voting','wide')+'</section>'+roster+awardSettings+button('logout','Sign out','secondary wide'));
+  html('<h1>Team Dashboard</h1><p>'+escape(state.team.clubName)+' · '+escape(state.team.name)+'</p><section class="card"><h2>Start voting</h2><label for="matchDate">Match date</label><input id="matchDate" type="date" value="'+localDate()+'"><label for="opposition">Opposition (optional)</label><input id="opposition" maxlength="100" placeholder="e.g. York">'+button('create','Open voting','wide')+'</section>'+'<details class="card" '+(!state.players.length?'open':'')+'><summary>Team settings &amp; players</summary>'+roster+awardSettings+'</details>'+button('logout','Sign out of team','text-button wide'));
   click('create',async()=>{await request('/admin/create',{matchDate:document.querySelector('#matchDate').value,opposition:document.querySelector('#opposition').value.trim()});await admin();});
  }else{
-  html('<h1>'+escape(s.label)+'</h1><p>'+escape(state.team.clubName)+' · '+escape(state.team.name)+(s.matchDate?' · '+escape(s.matchDate):'')+'</p><section class="card"><span class="status '+s.status+'">'+(s.status==='open'?'Voting open':'Voting closed')+'</span><div class="count">'+state.count+'</div><p>Ballots received</p>'+button('refresh','Refresh count','secondary wide')+(s.status==='open'?'<label>Share voting link</label><div class="linkbox">'+escape(shareURL(s))+'</div><div class="row" style="margin-top:12px">'+button('copy','Copy link','secondary')+'<a class="button secondary" target="_blank" rel="noopener" href="'+escape(shareURL(s))+'">Open voting form</a></div>'+button('close','Close voting','wide'):button('review','Review nominees & reveal','wide')+button('reopen','Re-open voting','secondary wide'))+'</section>'+roster+awardSettings+button('end','End session & clear votes','danger wide')+button('logout','Sign out','secondary wide'));
-  click('refresh',admin);
-  click('copy',async()=>{if(navigator.clipboard){await navigator.clipboard.writeText(shareURL(s));document.querySelector('#copy').textContent='Copied';}else prompt('Copy this link:',shareURL(s));});
+  html('<h1>'+escape(s.label)+'</h1><p>'+escape(state.team.clubName)+' · '+escape(state.team.name)+(s.matchDate?' · '+escape(s.matchDate):'')+'</p><section class="card"><span class="status '+s.status+'">'+(s.status==='open'?'Voting open':'Voting closed')+'</span><div class="count" id="ballotCount">'+state.count+'</div><p>Ballots received</p>'+button('refresh','Refresh count','secondary wide')+(s.status==='open'?'<label>Share voting link</label><div class="linkbox">'+escape(shareURL(s))+'</div><div class="row" style="margin-top:12px">'+button('share','Share link','')+button('copy','Copy link','secondary')+'<a class="button secondary" target="_blank" rel="noopener" href="'+escape(shareURL(s))+'">Open voting form</a></div>'+button('close','Close voting','wide'):button('review','Review nominees & reveal','wide')+button('reopen','Re-open voting','secondary wide'))+'</section>'+'<details class="card" '+(!state.players.length?'open':'')+'><summary>Team settings &amp; players</summary>'+roster+awardSettings+'</details>'+'<details class="card danger-section"><summary>End session</summary><p>Ending permanently clears the votes and allows a new match to start.</p>'+button('end','End session & clear votes','danger wide')+'</details>'+button('logout','Sign out of team','text-button wide'));
+  const countElement=document.getElementById('ballotCount');
+  let polling=false;
+  const refreshCount=async()=>{if(polling||!countElement?.isConnected)return;polling=true;try{const next=await request('/admin/state');if(!countElement.isConnected)return;if(next.session?.id!==s.id||next.session?.status!==s.status){await admin();return;}countElement.textContent=next.count;}catch(e){if(e.status===401&&countElement.isConnected){signOutTeam();login();error(e);}else throw e;}finally{polling=false;}};
+  click('refresh',refreshCount);
+  if(s.status==='open')refreshTimer=setInterval(()=>{if(!document.hidden)refreshCount().catch(()=>{});},10000);
+  if(!navigator.share)document.getElementById('share')?.setAttribute('hidden','');
+  click('share',async()=>{try{await navigator.share({title:'Clubhouse · '+s.label,text:'Vote in our post-match awards',url:shareURL(s)});}catch(e){if(e.name!=='AbortError')throw e;}});
+
+  click('copy',async()=>{try{await navigator.clipboard.writeText(shareURL(s));document.querySelector('#copy').textContent='Copied';}catch{prompt('Copy this link:',shareURL(s));}});
   click('close',async()=>{if(confirm('Close voting? No more votes can be submitted.')){await request('/admin/close',{id:s.id});await admin();}});
-  click('review',review);
+  click('review',()=>go('review'));
   click('reopen',async()=>{if(confirm('Re-open voting? Existing ballots and the original voting link will be retained. Results may change when further ballots arrive.')){await request('/admin/reopen',{id:s.id});votes=[];steps=[];stage=0;await admin();}});
   click('end',async()=>{if(confirm('Permanently clear the current session and all votes?')){await request('/admin/end',{id:s.id});await admin();}});
  }
- click('managePlayers',()=>managePlayers());
- click('manageAwards',manageAwards);
- click('logout',()=>{secret='';sessionStorage.removeItem(adminKey());login();});
+ click('managePlayers',()=>go('players'));
+ click('manageAwards',()=>go('awards'));
+ click('logout',()=>{signOutTeam();go('home');});
 }
 async function manageAwards(){
  state=await request('/admin/state');
  html('<h1>Award categories</h1><p>'+escape(state.team.name)+' · Set the awards and their voting and reveal order.</p>'+(state.session?'<div class="notice">Changes apply to the next voting session. The current session keeps its existing awards.</div>':'')+'<section class="card"><form id="awardSettings"><div id="teamAwardEditor"></div><button type="submit" class="wide">Save categories</button></form></section>'+button('back','Back to dashboard','secondary wide'));
  const editor=mountAwardEditor('teamAwardEditor',state.configuredAwards);
- document.getElementById('awardSettings').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector('[type=submit]');btn.disabled=true;try{await request('/admin/awards',{awards:editor.read()});await admin();}catch(e){error(e);btn.disabled=false;}};
- click('back',admin);
+ document.getElementById('awardSettings').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector('[type=submit]');btn.disabled=true;try{await request('/admin/awards',{awards:editor.read()});await manageAwards();success('Award categories saved.');}catch(e){error(e);btn.disabled=false;}};
+ click('back',()=>go('dashboard'));
 }
-async function managePlayers(editId=null){
+async function managePlayers(editId=null,adding=false){
  state=await request('/admin/state');const list=playerList(state.players);
  const editing=editId!==null,player=editing?list.find(p=>p.id===editId):{firstName:'',lastName:'',nickname:'',name:'',aliases:[]};
  if(!player){await managePlayers();return;}
- html('<h1>Club player list</h1><p>Shared by every team in '+escape(state.team.clubName)+'. Edits affect the entire club.</p><section class="card"><h2>'+(editing?'Edit player':'Add player')+'</h2><form id="playerForm"><label for="playerFirst">First name / known name</label><input id="playerFirst" required maxlength="80" value="'+escape(player.firstName)+'"><label for="playerLast">Last name (optional)</label><input id="playerLast" maxlength="80" value="'+escape(player.lastName)+'"><label for="playerNickname">Nickname (optional)</label><input id="playerNickname" maxlength="80" value="'+escape(player.nickname)+'"><label for="playerAliases">Other aliases (optional)</label><input id="playerAliases" maxlength="500" value="'+escape(player.aliases.join(', '))+'" placeholder="e.g. Dave J, Jonesy"><p class="muted">Separate multiple aliases with commas.</p><button class="wide" type="submit">'+(editing?'Save changes':'Add player')+'</button></form>'+(editing?button('cancelEdit','Cancel edit','secondary wide'):'')+'</section><section class="card"><h2>People ('+list.length+')</h2>'+(list.length?list.map((p,i)=>'<div class="player-row"><div><strong>'+escape(p.name)+'</strong>'+((p.nickname||p.aliases.length)?'<div class="muted">'+escape([p.nickname,...p.aliases].filter(Boolean).join(', '))+'</div>':'')+'</div><div class="player-actions">'+button('edit-'+i,'Edit','secondary')+button('remove-'+i,'Remove','danger')+'</div></div>').join(''):'<p>No people yet.</p>')+'</section>'+mergePanel(list)+button('back','Back to dashboard','secondary wide'));
+ html('<h1>Club player list</h1><p>Shared by every team in '+escape(state.team.clubName)+'. Edits affect the entire club.</p><section class="card" id="playerEditor" '+(editing||adding?'':'hidden')+'><h2>'+(editing?'Edit player':'Add player')+'</h2><form id="playerForm"><label for="playerFirst">First name / known name</label><input id="playerFirst" required maxlength="80" value="'+escape(player.firstName)+'"><label for="playerLast">Last name (optional)</label><input id="playerLast" maxlength="80" value="'+escape(player.lastName)+'"><label for="playerNickname">Nickname (optional)</label><input id="playerNickname" maxlength="80" value="'+escape(player.nickname)+'"><label for="playerAliases">Other aliases (optional)</label><input id="playerAliases" maxlength="500" value="'+escape(player.aliases.join(', '))+'" placeholder="e.g. Dave J, Jonesy"><p class="muted">Separate multiple aliases with commas.</p><button class="wide" type="submit">'+(editing?'Save changes':'Add player')+'</button></form>' +button('cancelEdit','Cancel','secondary wide')+'</section><section class="card"><div class="section-heading"><h2>People ('+list.length+')</h2>'+button('addPlayer','+ Add player','')+'</div><label for="playerSearch">Search players</label><input id="playerSearch" type="search" placeholder="Name or nickname"><div id="playerList">'+(list.length?list.map((p,i)=>'<div class="player-row" data-player-index="'+i+'"><div><strong>'+escape(p.name)+'</strong>'+((p.nickname||p.aliases.length)?'<div class="muted">'+escape([p.nickname,...p.aliases].filter(Boolean).join(', '))+'</div>':'')+'</div><div class="player-actions">'+button('edit-'+i,'Edit','secondary')+button('remove-'+i,'Remove','danger')+'</div></div>').join(''):'<p>No people yet.</p>')+'<p id="noMatches" class="muted" hidden>No matching players.</p></div></section>'+mergePanel(list)+button('back','Back to dashboard','secondary wide'));
  const form=document.querySelector('#playerForm');
  form.onsubmit=async e=>{e.preventDefault();const submit=form.querySelector('[type=submit]');submit.disabled=true;try{
   const firstName=cleanName(document.querySelector('#playerFirst').value),lastName=cleanName(document.querySelector('#playerLast').value),nickname=cleanName(document.querySelector('#playerNickname').value),aliases=document.querySelector('#playerAliases').value.split(',');
   if(!firstName)throw Error('Enter a first name.');
-  await request(editing?'/admin/player/edit':'/admin/player/add',{playerId:editId,firstName,lastName,nickname,aliases});await managePlayers();
+  await request(editing?'/admin/player/edit':'/admin/player/add',{playerId:editId,firstName,lastName,nickname,aliases});await managePlayers();success(editing?'Player updated.':'Player added.');
  }catch(e){error(e);submit.disabled=false;}};
  for(let i=0;i<list.length;i++){
-  click('edit-'+i,()=>{managePlayers(list[i].id);window.scrollTo(0,0);});
-  click('remove-'+i,async()=>{if(confirm('Remove '+list[i].name+' from the shared club list?')){await request('/admin/player/remove',{playerId:list[i].id});await managePlayers();}});
+  click('edit-'+i,async()=>{await managePlayers(list[i].id);window.scrollTo(0,0);document.getElementById('playerFirst').focus();});
+  click('remove-'+i,async()=>{if(confirm('Remove '+list[i].name+' from the shared club list?')){await request('/admin/player/remove',{playerId:list[i].id});await managePlayers();success('Player removed.');}});
  }
+ click('addPlayer',async()=>{await managePlayers(null,true);document.getElementById('playerFirst').focus();window.scrollTo(0,0);});
+ const search=document.getElementById('playerSearch');search.oninput=()=>{let shown=0;document.querySelectorAll('[data-player-index]').forEach(el=>{const p=list[+el.dataset.playerIndex],match=searchNames(p).some(n=>nameKey(n).includes(nameKey(search.value)));el.hidden=!match;if(match)shown++;});document.getElementById('noMatches').hidden=shown>0||!list.length;};
  click('cancelEdit',()=>managePlayers());
  wireMerge(list,managePlayers);
- click('back',admin);
+ click('back',()=>go('dashboard'));
 }
 const countLabel=(n,word)=>n+' '+word+(n===1?'':'s');
 function mergePanel(list){
@@ -277,16 +335,16 @@ async function review(){
  html('<h1>Review nominees</h1><p>Votes are grouped by selected player. Only merge records if they are genuinely the same person.</p>'+awards.map(panel).join('')+
  (pairs.length?'<details class="card"><summary>Check possible duplicate records ('+pairs.length+')</summary><p>Different people with similar names should stay separate.</p>'+pairs.map((p,i)=>'<div class="match-suggestion"><strong>'+escape(p.from.name)+' / '+escape(p.to.name)+'</strong><div class="row">'+button('pair-a-'+i,'Keep '+escape(p.from.name),'secondary')+button('pair-b-'+i,'Keep '+escape(p.to.name),'secondary')+'</div></div>').join('')+'</details>':'')+
  mergePanel(roster)+button('reveal','Start results reveal','wide')+button('back','Back to dashboard','secondary wide'));
- document.querySelector('#reveal').disabled=!votes.length;
+ document.querySelector('#reveal').disabled=!votes.length;if(!votes.length)document.querySelector('#reveal').insertAdjacentHTML('beforebegin','<p class="muted">No ballots to reveal. Return to the dashboard to reopen or end voting.</p>');
  pairs.forEach((p,i)=>{click('pair-a-'+i,()=>mergePlayers(p.to.id,p.from.id,roster,review));click('pair-b-'+i,()=>mergePlayers(p.from.id,p.to.id,roster,review));});
- wireMerge(roster,review);click('back',admin);click('reveal',()=>{steps=awards.flatMap(a=>revealStages(votes,a));stage=0;reveal();});
+ wireMerge(roster,review);click('back',()=>go('dashboard'));click('reveal',()=>{steps=awards.flatMap(a=>revealStages(votes,a));stage=0;reveal();});
 }
 function reveal(){
  const s=steps[stage], winner=s.place===1, cat=escape(s.award.label), total=groupVotes(votes,s.award.id).length;
  const place=winner?(s.players.length>1?'Joint winners':'Winner'):(s.players.length>1?'Joint ':'')+ordinal(s.place)+' place';
  html('<section class="reveal"><h1>'+escape(s.award.icon)+' '+cat+'</h1><p>'+countLabel(total,'contender')+' · '+countLabel(votes.filter(v=>v.awardId===s.award.id).length,'vote')+'</p><div class="progress"><div style="width:'+((stage+1)/steps.length*100)+'%"></div></div><section class="card '+(winner?'winner':'')+'"><div class="place">'+place+'</div>'+s.players.map(g=>'<div class="nominee">'+escape(g.name)+'</div><p>'+g.count+' '+(g.count===1?'vote':'votes')+'</p>'+g.reasons.map(r=>'<div class="reason">“'+escape(r)+'”</div>').join('')).join('<hr style="border:0;border-top:1px solid #dbe4de;margin:22px 0">')+'</section><div class="row">'+button('previous','Previous','secondary')+button('next',stage===steps.length-1?'Finish':steps[stage+1].award.id!==s.award.id?'Next: '+escape(steps[stage+1].award.label):'Next contender')+'</div><p class="muted">'+(stage+1)+' of '+steps.length+'</p>'+button('exit','Return to dashboard','secondary wide')+'</section>');
  document.querySelector('#previous').disabled=stage===0;click('previous',()=>{stage--;reveal();});
- click('next',()=>{if(stage===steps.length-1)admin();else{stage++;reveal();}});click('exit',admin);
+ click('next',()=>{if(stage===steps.length-1)go('dashboard');else{stage++;reveal();}});click('exit',()=>go('dashboard'));
  window.scrollTo(0,0);
 }
-render();
+readRoute();render();

@@ -9,3 +9,22 @@
 .award-actions button{width:auto;min-width:44px;margin:0;padding:8px 12px}
 .award-actions button:disabled{opacity:.4;cursor:default}
 .award-list{margin-bottom:12px}
+
+/* v0.9: one primary path, contextual navigation and compact management screens */
+header{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center}
+.brand{min-width:0}.brand strong{font-size:20px}.identity{grid-column:1/-1;color:#c7ded1;font-size:12px;overflow-wrap:anywhere;padding-left:1px}
+.nav-menu{position:relative;justify-self:end}.nav-menu summary{list-style:none;white-space:nowrap;font-size:14px;min-height:38px;display:flex;align-items:center}.nav-menu summary::-webkit-details-marker{display:none}
+.nav-items{position:absolute;right:0;top:calc(100% + 8px);min-width:210px;z-index:20;background:white;color:var(--ink);border:1px solid var(--line);box-shadow:0 8px 30px #10251f35;border-radius:12px;padding:6px}
+.nav-items button{display:block;width:100%;text-align:left;color:var(--ink);background:white;padding:10px;min-height:42px;font-size:14px}.nav-items button:hover{background:#e9f1eb}
+.home-card h2{margin:0}.home-title{display:flex;align-items:center;gap:10px}.home-icon{color:var(--green);width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:#e9f1eb;font-size:21px}
+.new-club{text-align:center;color:var(--muted);font-size:14px;margin:20px 0}
+.text-button{color:var(--green);background:transparent;text-decoration:underline;text-underline-offset:3px;min-height:40px;padding:8px 12px}.text-button:hover{background:#e9f1eb}
+.password-row{display:flex;gap:8px}.password-row input{min-width:0;flex:1}.password-row button{padding:9px 14px}
+.section-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.section-heading h2{margin:0}.section-heading button{font-size:14px;padding:9px 14px}
+.team-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--line)}.team-item>div{min-width:0;overflow-wrap:anywhere}.team-item small{display:block;color:var(--muted);margin-top:4px}.team-item button{flex-shrink:0}
+.inline-details{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}.settings-link{padding:8px 16px}.settings-link button{margin:0}
+.check-row{display:flex;gap:10px;align-items:center}.check-row input{width:20px;height:20px;flex:none;margin:0}.notice p{margin:6px 0;color:inherit}
+.success-message{background:#e6f4eb;display:block;color:#176b4b;border:1px solid #b4d7bf;padding:12px;border-radius:10px;margin:0 0 14px}.success-message:empty{display:none}
+.err:not(:empty){margin-bottom:14px}.danger-section summary{color:#9b3529}.player-row:first-of-type{margin-top:8px}.award-actions button{min-height:44px}
+@media(max-width:420px){header{padding:12px 16px}.mark{font-size:22px;padding:7px}.brand{gap:8px}.brand small{font-size:9px;letter-spacing:1px}.card{padding:18px}.section-heading button{padding:8px 11px}.player-actions{gap:5px}.player-actions button{font-size:12px;padding:7px}}
+.settings-row{border-top:1px solid var(--line);padding:16px 0 0;margin-top:16px}.settings-row h2{font-size:17px}
