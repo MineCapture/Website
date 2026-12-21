@@ -1,4 +1,4 @@
-// Leave blank for browser-only demo mode. Set to your deployed Worker URL for live voting.
+// Live Clubhouse deployment. To test browser-only demo mode, temporarily set HOCKEY_API to "" locally.
 window.HOCKEY_API = "https://hockey-voting.minecapture.workers.dev";
-// Default captain team. Other provisioned teams can use ?captain=1&team=their-code.
-window.HOCKEY_TEAM = "";
+// Default team code for first-time visitors; previously used team codes are remembered.
+window.HOCKEY_TEAM = "stokesley";

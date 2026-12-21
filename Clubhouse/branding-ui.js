@@ -4,6 +4,7 @@ export function applyBranding(branding){
  const b=normalisePreferences({branding}).branding,root=document.documentElement;
  if(!branding){root.removeAttribute('data-club-theme');for(const key of ['--club-primary','--club-secondary','--club-primary-text','--club-secondary-text'])root.style.removeProperty(key);}
  else{root.dataset.clubTheme='';root.style.setProperty('--club-primary',b.primary);root.style.setProperty('--club-secondary',b.secondary);root.style.setProperty('--club-primary-text',textColor(b.primary));root.style.setProperty('--club-secondary-text',textColor(b.secondary));}
+ document.querySelector('meta[name="theme-color"]')?.setAttribute('content',b.primary);
  const mark=document.querySelector('.brand .mark');
  mark.replaceChildren();if(b.logo){const img=new Image();img.src=b.logo;img.alt='Club logo';mark.append(img);}else mark.textContent='🏆';
 }

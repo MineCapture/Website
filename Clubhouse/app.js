@@ -1,4 +1,6 @@
 import {applyBranding} from './branding-ui.js';
+import {createBrandingCache,resolveBranding,BRANDING_KEY} from './branding-cache.js';
+const brandingCache=createBrandingCache(localStorage);
 import {mountMatchDetails,mountSocial,mountHistory} from './social-ui.js';
 import {normalisePreferences,normaliseMatch,winnerSnapshot} from './club-preferences.js';
 import {votingURL,shareText,whatsappURL,drawVotingQR} from './sharing.js';
@@ -99,18 +101,20 @@ async function request(path,b){
 const menu=document.getElementById('navMenu'),context=document.getElementById('identity');
 function updateHeader(){
  const ownerView=role==='ownership';
- applyBranding(role==='vote'?voteBranding:role==='admin'?teamAuth?.branding:ownerView&&view!=='create'?ownerAuth?.branding:null);
+ applyBranding(resolveBranding(brandingCache,{role,view,team:teamAuth,owner:ownerAuth,vote:voteBranding}));
  const current=ownerView?ownerAuth:teamAuth||ownerAuth;
  context.textContent=role==='vote'?'Anonymous voting':ownerView&&!ownerAuth&&teamAuth?teamAuth.clubName+' · '+teamAuth.name+' | Club sign-in required':current?(current===ownerAuth?(current.choose?'Club Management · Select club':current.name+' · Club Management'):current.clubName+' · '+current.name):'Not signed in';
  menu.hidden=role==='vote';menu.open=false;
  const items=[['home','Home'],['dashboard','Team Dashboard'],...(teamAuth?[['switch','Switch team']]:[]),['club','Club Management']];
+ if(role==='home'&&brandingCache.hasCustom())items.push(['reset-branding','Use default appearance']);
  if(teamAuth)items.push(['signout-team','Sign out of team']);
  if(ownerAuth?.clubCount>1)items.push(['club-select','Switch club']);
  if(getOwnerSession())items.push(['signout-club','Sign out of Club Management']);
  document.getElementById('navItems').innerHTML=items.map(([v,label])=>'<button type="button" data-nav="'+v+'">'+label+'</button>').join('');
  document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=async()=>{
   menu.open=false;const v=b.dataset.nav;
-  if(v==='switch'){signOutTeam();go('login');}
+  if(v==='reset-branding'){brandingCache.clear();updateHeader();}
+  else if(v==='switch'){signOutTeam();go('login');}
   else if(v==='signout-team'){signOutTeam();go('home');}
   else if(v==='signout-club'){try{await request('/ownership/logout',{});}catch(e){if(e.status!==401){error(e);return;}}clearOwnerSession();ownerAuth=null;go('home');}
   else go(v);
@@ -120,7 +124,7 @@ function signOutTeam(){sessionStorage.removeItem(adminKey());secret='';teamAuth=
 function readRoute(){
  const p=new URLSearchParams(location.search);const next=p.get('team')||localStorage.getItem(lastTeamKey)||window.HOCKEY_TEAM||(demo?'stokesley':'');
  if(next!==teamSlug){teamSlug=next;teamAuth=null;state=null;secret=sessionStorage.getItem(adminKey())||'';}
- id=p.get('vote');view=id?'vote':p.get('view')||(p.has('captain')?'dashboard':'home');
+ const nextVote=p.get('vote');if(nextVote!==id)voteBranding=null;id=nextVote;view=id?'vote':p.get('view')||(p.has('captain')?'dashboard':'home');
  role=view==='vote'?'vote':view.startsWith('club')||view==='create'||view==='recover-team'?'ownership':view==='home'?'home':'admin';
 }
 function go(v,detail=''){
@@ -132,6 +136,7 @@ function go(v,detail=''){
  history.pushState({},'',u);readRoute();window.scrollTo(0,0);return render();
 }
 window.onpopstate=()=>{readRoute();render();};
+window.addEventListener('storage',e=>{if(e.key===BRANDING_KEY){brandingCache.sync(e.newValue);if(role==='home')updateHeader();}});
 window.addEventListener('storage',e=>{if(e.key==='clubhouse-owner-session-v10'&&(role==='ownership'||role==='home')){ownerAuth=null;render();}});
 window.addEventListener('hashchange',()=>{readRoute();render();});
 function shareURL(s){return votingURL(location.href,teamSlug,s.id);}
@@ -203,6 +208,7 @@ async function ballot(){
  async function refresh(){
   const next=await request('/public/session?id='+encodeURIComponent(id));
   if(!form.isConnected)return;
+  if(next.team?.branding&&JSON.stringify(next.team.branding)!==JSON.stringify(voteBranding)){voteBranding=next.team.branding;updateHeader();}
   if(next.status!=='open'){showClosed();return;}
   players=playerList(next.players);
   for(const c of cats){
@@ -392,4 +398,4 @@ async function teamHistory(){
  html('<h1>Past matches</h1><p>'+escape(state.team.name)+'</p><div id="teamHistory"></div>'+button('back','Back to dashboard','secondary wide'));click('back',()=>go('dashboard'));
  await mountHistory({host:'teamHistory',load:offset=>request('/admin/history?offset='+offset),team:state.team,prefs:state.preferences});
 }
-readRoute();render();
+readRoute();updateHeader();render();
