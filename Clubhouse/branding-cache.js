@@ -1,4 +1,4 @@
-import {normalisePreferences,defaultBranding} from './club-preferences.js';
+import {normalisePreferences,defaultBranding} from './club-preferences.js?v=0.12';
 
 // Public appearance only. Never store credentials, club ownership, votes or preferences here.
 export const BRANDING_KEY='clubhouse-last-branding-v1';

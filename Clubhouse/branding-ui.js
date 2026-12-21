@@ -1,4 +1,4 @@
-import {normalisePreferences,defaultBranding,textColor,awardIncluded} from './club-preferences.js';
+import {normalisePreferences,defaultBranding,textColor,awardIncluded} from './club-preferences.js?v=0.12';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function applyBranding(branding){
  const b=normalisePreferences({branding}).branding,root=document.documentElement;

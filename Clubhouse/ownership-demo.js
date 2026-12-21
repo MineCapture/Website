@@ -1,7 +1,7 @@
-import {normalisePreferences} from './club-preferences.js';
-import {getOwnerSession,getSelectedClub} from './owner-session.js';
-import {makeCode,codeOK,cleanClubName,duplicateClubWarning} from './club-config.js';
-import {demoAwardConfig,defaultAwardLabels,validateAwards} from './award-config.js';
+import {normalisePreferences} from './club-preferences.js?v=0.12';
+import {getOwnerSession,getSelectedClub} from './owner-session.js?v=0.12';
+import {makeCode,codeOK,cleanClubName,duplicateClubWarning} from './club-config.js?v=0.12';
+import {demoAwardConfig,defaultAwardLabels,validateAwards} from './award-config.js?v=0.12';
 // Local-only simulation. No verification message is actually sent.
 const registryKey='clubhouse-demo-team-clubs';
 const challengesKey='clubhouse-demo-ownership-links';

@@ -1,4 +1,4 @@
-import {validateAwards,defaultAwardLabels} from './award-config.js';
+import {validateAwards,defaultAwardLabels} from './award-config.js?v=0.12';
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function mountAwardEditor(id,initial=defaultAwardLabels){
  const root=document.getElementById(id);

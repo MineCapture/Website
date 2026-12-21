@@ -1,4 +1,4 @@
-import {normalisePreferences,awardIncluded,textColor} from './club-preferences.js';
+import {normalisePreferences,awardIncluded,textColor} from './club-preferences.js?v=0.12';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const btn=(id,label,cls='secondary wide')=>'<button type="button" id="'+id+'" class="'+cls+'">'+label+'</button>';
 export function mountMatchDetails(host,details={},players=[],save){

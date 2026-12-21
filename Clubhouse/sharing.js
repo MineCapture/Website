@@ -1,4 +1,4 @@
-import {QRCode,QRErrorCorrectLevel} from './vendor/qrcode.js';
+import {QRCode,QRErrorCorrectLevel} from './vendor/qrcode.js?v=0.12';
 
 // Share only the public ballot URL, never the dashboard query or fragment.
 export function votingURL(pageURL,team,sessionId){

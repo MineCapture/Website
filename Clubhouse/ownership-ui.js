@@ -1,8 +1,8 @@
-import {mountBranding} from './branding-ui.js';
-import {mountHistory} from './social-ui.js';
-import {getOwnerSession,storeOwnerSession,clearOwnerSession,getSelectedClub,selectClub} from './owner-session.js';
-import {mountAwardEditor} from './award-editor.js';
-import {CODE_PATTERN,makeCode,duplicateClubWarning} from './club-config.js';
+import {mountBranding} from './branding-ui.js?v=0.12';
+import {mountHistory} from './social-ui.js?v=0.12';
+import {getOwnerSession,storeOwnerSession,clearOwnerSession,getSelectedClub,selectClub} from './owner-session.js?v=0.12';
+import {mountAwardEditor} from './award-editor.js?v=0.12';
+import {CODE_PATTERN,makeCode,duplicateClubWarning} from './club-config.js?v=0.12';
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clubKey='clubhouse-last-club';
 const btn=(id,label,cls='secondary wide')=>'<button type="button" id="'+id+'" class="'+cls+'">'+label+'</button>';
@@ -27,8 +27,10 @@ export function ownershipUI({html,request,error,success,back,onCreated,demo,onOw
   if(clubName)clubName.oninput=()=>{if(!clubTouched)clubCode.value=makeCode(clubName.value);updateTeam();const warning=document.getElementById('duplicateWarning');if(warning){warning.hidden=true;document.getElementById('differentClub').checked=false;}};
   teamName.oninput=updateTeam;
  }
- function create(){
-  wrap('Create a club','<form id="createClub"><section class="card"><h2>Club details</h2>'+input('clubName','Club name','required maxlength="100" placeholder="e.g. Stokesley Hockey Club"')+code('clubCode','Club code')+'<p class="muted">Use this code to access Club Management.</p>'+input('email','Club recovery email','type="email" required maxlength="254"')+'<p class="muted">Use a mailbox the club can retain access to.</p><div id="duplicateWarning" class="notice" hidden><strong>A similar club already exists.</strong><p>If it is your club, use Club Management instead.</p><label class="check-row"><input id="differentClub" type="checkbox">This is a genuinely different club</label></div></section><section class="card"><h2>Club branding (optional)</h2><div id="createBranding"></div></section><section class="card"><h2>First team</h2>'+team()+'<button class="wide" type="submit">Create club</button></section></form>');
+ function create(cfg={publicRegistration:demo,inviteRegistration:false}){
+  if(!cfg.publicRegistration&&!cfg.inviteRegistration){wrap('Club registration closed','<section class="card"><p>Clubhouse is currently a private club pilot. Existing clubs can continue to use Team Dashboard and Club Management.</p></section>');return;}
+  const invitation=cfg.publicRegistration?'':'<p>This is a private trial. Enter the invitation provided by the pilot organiser.</p>'+input('inviteCode','Private invitation code','type="password" required maxlength="256" autocomplete="off"');
+  wrap('Create a club','<form id="createClub"><section class="card"><h2>Club details</h2>'+invitation+input('clubName','Club name','required maxlength="100" placeholder="e.g. Stokesley Hockey Club"')+code('clubCode','Club code')+'<p class="muted">Use this code to access Club Management.</p>'+input('email','Club recovery email','type="email" required maxlength="254"')+'<p class="muted">Use a mailbox the club can retain access to.</p><div id="duplicateWarning" class="notice" hidden><strong>A similar club already exists.</strong><p>If it is your club, use Club Management instead.</p><label class="check-row"><input id="differentClub" type="checkbox">This is a genuinely different club</label></div></section><section class="card"><h2>Club branding (optional)</h2><div id="createBranding"></div></section><section class="card"><h2>First team</h2>'+team()+'<button class="wide" type="submit">Create club</button></section></form>');
   const editor=mountAwardEditor('createAwardEditor'),branding=mountBranding('createBranding',undefined,()=>document.getElementById('clubName').value);showPass();suggestCode();
   form('createClub',async b=>{try{checkEmail(await request('/ownership/create',{...teamData(b,editor),preferences:branding.read(),confirmDuplicate:document.getElementById('differentClub').checked}),'Open the verification link to finish creating your club and first team.');}catch(e){if(e.message===duplicateClubWarning){const w=document.getElementById('duplicateWarning');w.hidden=false;w.scrollIntoView({block:'center'});return;}throw e;}});
  }

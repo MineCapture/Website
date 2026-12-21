@@ -1,17 +1,17 @@
-import {applyBranding} from './branding-ui.js';
-import {createBrandingCache,resolveBranding,BRANDING_KEY} from './branding-cache.js';
+import {applyBranding} from './branding-ui.js?v=0.12';
+import {createBrandingCache,resolveBranding,BRANDING_KEY} from './branding-cache.js?v=0.12';
 const brandingCache=createBrandingCache(localStorage);
-import {mountMatchDetails,mountSocial,mountHistory} from './social-ui.js';
-import {normalisePreferences,normaliseMatch,winnerSnapshot} from './club-preferences.js';
-import {votingURL,shareText,whatsappURL,drawVotingQR} from './sharing.js';
-import {getOwnerSession,clearOwnerSession,getSelectedClub,selectClub} from './owner-session.js';
-import {CODE_PATTERN} from './club-config.js';
-import {mountAwardEditor} from './award-editor.js';
-import {demoAwardConfig} from './award-config.js';
-import {ownershipUI} from './ownership-ui.js';
-import {demoOwnership,demoClubFor} from './ownership-demo.js';
-import {cleanName,nameKey,normalisePlayer,playerList,possibleExisting,mergedAliases,searchNames} from './names.js';
-import {groupVotes,revealStages,ordinal} from './results.js';
+import {mountMatchDetails,mountSocial,mountHistory} from './social-ui.js?v=0.12';
+import {normalisePreferences,normaliseMatch,winnerSnapshot} from './club-preferences.js?v=0.12';
+import {votingURL,shareText,whatsappURL,drawVotingQR} from './sharing.js?v=0.12';
+import {getOwnerSession,clearOwnerSession,getSelectedClub,selectClub} from './owner-session.js?v=0.12';
+import {CODE_PATTERN} from './club-config.js?v=0.12';
+import {mountAwardEditor} from './award-editor.js?v=0.12';
+import {demoAwardConfig} from './award-config.js?v=0.12';
+import {ownershipUI} from './ownership-ui.js?v=0.12';
+import {demoOwnership,demoClubFor} from './ownership-demo.js?v=0.12';
+import {cleanName,nameKey,normalisePlayer,playerList,possibleExisting,mergedAliases,searchNames} from './names.js?v=0.12';
+import {groupVotes,revealStages,ordinal} from './results.js?v=0.12';
 const root=document.querySelector('#app'),nav=document.querySelector('#nav');
 const apiBase=(window.HOCKEY_API||'').replace(/\/$/,'');
 const demo=!apiBase;
@@ -91,6 +91,7 @@ async function mock(path,b){
  throw Error('Unknown action.');
 }
 async function request(path,b){
+ if(path==='/public/config'&&demo)return {publicRegistration:true,inviteRegistration:false};
  if(demo)return path.startsWith('/ownership/')?demoOwnership(path,b):mock(path,b);
  const headers={};if(path.startsWith('/admin/')){headers.Authorization='Bearer '+secret;headers['X-Team']=teamSlug;}
  if(path.startsWith('/ownership/')){const owner=getOwnerSession();if(owner){headers.Authorization='Bearer '+owner.token;const club=getSelectedClub();if(club)headers['X-Club']=club;}}
@@ -149,7 +150,7 @@ async function render(){try{
  if(verification){role='ownership';ownership.verify(verification);return;}
  if(role==='vote'){await ballot();return;}
  if(role==='ownership'){
-  if(view==='create'){ownership.create();return;}
+  if(view==='create'){const cfg=await request('/public/config');ownership.create(cfg);return;}
   if(view==='recover-team'){ownership.recover(true);return;}
   if(!getOwnerSession()){ownerAuth=null;ownership.recover();return;}
   await ownership.dashboard(view==='club-add'?'add':view==='club-settings'?'settings':view==='club-branding'?'branding':view==='club-history'?'history':view==='club-team'?'team':view==='club-select'?'select':'list',new URLSearchParams(location.search).get('manage'));return;
@@ -161,9 +162,11 @@ async function render(){try{
   if(view==='players'||view==='awards'||view==='review'){const next=await request('/admin/state');state=next;teamAuth=next.team;if(view==='players')await managePlayers();else if(view==='awards')await manageAwards();else if(state.session?.status==='closed')await review();else await admin();return;}
   await admin();return;
  }
- if(secret){try{state=await request('/admin/state');teamAuth=state.team;}catch(e){signOutTeam();}}
+  if(secret){try{state=await request('/admin/state');teamAuth=state.team;}catch(e){signOutTeam();}}
  if(getOwnerSession()){try{const {clubs}=await request('/ownership/clubs');const active=clubs.find(c=>c.code===getSelectedClub())||(clubs.length===1?clubs[0]:null);if(active){selectClub(active.code);ownerAuth={...(await request('/ownership/state')).club,clubCount:clubs.length};}else{selectClub('');ownerAuth={choose:true,clubCount:clubs.length};}}catch(e){if(e.status===401)clearOwnerSession();ownerAuth=null;}}else ownerAuth=null;
- html('<h1>Post-match voting</h1><section class="card home-card"><div class="home-title"><h2>Team Dashboard</h2></div><p>'+(teamAuth?'Signed in to '+escape(teamAuth.name)+' · '+escape(teamAuth.clubName):'Start voting, share voting links and reveal results.')+'</p>'+button('captain',teamAuth?'Open Team Dashboard':'Sign into your team','wide')+'</section><section class="card home-card"><div class="home-title"><h2>Club Management</h2></div><p>Manage teams, award categories and team access.</p>'+button('clubOwner','Manage your club','secondary wide')+'</section><div class="new-club"><span>New to Clubhouse?</span> '+button('createClub','Create a club','text-button')+'</div>');
+ const registration=await request('/public/config').catch(()=>({publicRegistration:false,inviteRegistration:false}));
+ const signup=registration.publicRegistration?'<div class="new-club"><span>New to Clubhouse?</span> '+button('createClub','Create a club','text-button')+'</div>':registration.inviteRegistration?'<div class="new-club">'+button('createClub','Have a private pilot invitation?','text-button')+'</div>':'';
+ html('<h1>Post-match voting</h1><section class="card home-card"><div class="home-title"><h2>Team Dashboard</h2></div><p>'+(teamAuth?'Signed in to '+escape(teamAuth.name)+' · '+escape(teamAuth.clubName):'Start voting, share voting links and reveal results.')+'</p>'+button('captain',teamAuth?'Open Team Dashboard':'Sign into your team','wide')+'</section><section class="card home-card"><div class="home-title"><h2>Club Management</h2></div><p>Manage teams, award categories and team access.</p>'+button('clubOwner','Manage your club','secondary wide')+'</section>'+(!registration.publicRegistration?'<p class="muted pilot-note">Private club pilot · To vote, open the link shared by your team.</p>':'')+signup);
  click('captain',()=>go('dashboard'));click('createClub',()=>go('create'));click('clubOwner',()=>go('club'));
  }catch(e){if(role==='admin'&&e.status===401){signOutTeam();login();error(e);return;}html('<section class="card"><h2>Unable to load</h2><p>'+escape(e.message)+'</p>'+button('retry','Try again','wide')+button('home','Home','secondary wide')+'</section>');click('retry',render);click('home',()=>go('home'));}
 }
@@ -172,10 +175,10 @@ function nomination(c,title,icon){
 }
 async function ballot(){
  voteBranding=null;const s=await request('/public/session?id='+encodeURIComponent(id));voteBranding=s.team.branding;
- const awards=s.awards, cats=awards.map(a=>a.id);if(!cats.length)throw Error('No awards configured.');
  if(localStorage.getItem('clubhouse-voted-'+id)){thanks();return;}
  if(s.status!=='open'){showClosed();return;}
- html('<h1>'+escape(s.label)+'</h1><p class="muted">'+escape(s.team.clubName)+' · '+escape(s.team.name)+(s.matchDate?' · '+escape(s.matchDate):'')+'</p><p>Voting is anonymous. Select a nominee and give a reason for each award.</p><form id="voteForm">'+awards.map(a=>nomination(a.id,escape(a.label),escape(a.icon))).join('')+'<button class="wide" type="submit" disabled>Submit anonymous votes</button></form>');
+ const awards=s.awards, cats=awards.map(a=>a.id);if(!cats.length)throw Error('No awards configured.');
+ html('<h1>'+escape(s.label)+'</h1><p class="muted">'+escape(s.team.clubName)+' · '+escape(s.team.name)+(s.matchDate?' · '+escape(s.matchDate):'')+'</p><p>Select a nominee and give a reason for each award. No voter name is required.</p><p class="muted">Keep reasons respectful and match-related. Avoid sensitive personal information.</p><form id="voteForm">'+awards.map(a=>nomination(a.id,escape(a.label),escape(a.icon))).join('')+'<button class="wide" type="submit" disabled>Submit anonymous votes</button></form>');
  const form=document.querySelector('#voteForm'),submit=form.querySelector('[type=submit]');
  let players=playerList(s.players), selected=Object.fromEntries(cats.map(c=>[c,null])), busy=false;
  const byId=id=>players.find(p=>p.id===id);
@@ -255,7 +258,7 @@ function showClosed(){
  html('<section class="card"><h1>Voting closed</h1><p>If the team organiser re-opens this session, you can vote using the same link.</p>'+button('checkVoting','Check whether voting has re-opened','secondary wide')+'</section>');
  click('checkVoting',ballot);
 }
-function thanks(){html('<section class="card success"><div class="tick">✓</div><h1>Votes submitted</h1><p>Thanks! Your votes are anonymous. The team organiser will reveal the results.</p>'+(demo?button('anotherDemo','Simulate another voter','secondary wide'):'')+'</section>');click('anotherDemo',()=>{localStorage.removeItem(tokenKey);localStorage.removeItem('clubhouse-voted-'+id);ballot();});}
+function thanks(){html('<section class="card success"><div class="tick">✓</div><h1>Votes submitted</h1><p>Thanks! The team organiser will reveal the results. No voter name was requested.</p>'+(demo?button('anotherDemo','Simulate another voter','secondary wide'):'')+'</section>');click('anotherDemo',()=>{localStorage.removeItem(tokenKey);localStorage.removeItem('clubhouse-voted-'+id);ballot();});}
 function login(){
  teamAuth=null;
  html('<h1>Team sign-in</h1><section class="card"><form id="login"><label for="teamSlug">Team code</label><input id="teamSlug" required maxlength="60" pattern="'+CODE_PATTERN+'" value="'+escape(teamSlug)+'" autocapitalize="none" autocomplete="off" spellcheck="false"><label for="password">Team passphrase</label><div class="password-row"><input id="password" type="password" required autocomplete="current-password" placeholder="'+(demo?'demo':'Enter team passphrase')+'">'+button('showPassword','Show','secondary')+'</div><button class="wide" type="submit">Sign in</button></form>'+button('forgotPass','Forgot team passphrase?','text-button wide')+'</section>'+button('loginHome','Back to home','text-button wide'));
@@ -278,7 +281,7 @@ async function admin(){
   document.querySelector('#logout').insertAdjacentHTML('beforebegin',button('history','Past matches','secondary wide'));
   click('create',async()=>{await request('/admin/create',{matchDate:document.querySelector('#matchDate').value,opposition:document.querySelector('#opposition').value.trim()});await admin();});
  }else{
-  html('<h1>'+escape(s.label)+'</h1><p>'+escape(state.team.clubName)+' · '+escape(state.team.name)+(s.matchDate?' · '+escape(s.matchDate):'')+'</p><section class="card"><span class="status '+s.status+'">'+(s.status==='open'?'Voting open':'Voting closed')+'</span><div class="count" id="ballotCount">'+state.count+'</div><p>Ballots received</p>'+button('refresh','Refresh count','secondary wide')+(s.status==='open'?'<div class="share-section"><h2>Share voting link</h2><a class="button wide whatsapp" id="whatsapp" target="_blank" rel="noopener noreferrer" href="'+escape(whatsappURL(shareText(state.team,s),shareURL(s)))+'">Share to WhatsApp</a><div class="share-actions">'+button('copy','Copy link','secondary')+'<button type="button" class="secondary" id="qrToggle" aria-expanded="false" aria-controls="qrPanel">Show QR code</button>'+button('share','More sharing options','secondary')+'</div><div id="qrPanel" class="qr-panel" hidden><p>Scan with your phone camera to vote.</p><canvas id="voteQR" role="img" aria-label="QR code for the current voting link"></canvas><p id="qrError" class="muted" hidden>Could not generate the QR code. Use Copy link instead.</p></div><div class="linkbox">'+escape(shareURL(s))+'</div><a class="vote-form-link" target="_blank" rel="noopener noreferrer" href="'+escape(shareURL(s))+'">Open voting form</a></div>'+button('close','Close voting','wide'):button('review','Review nominees & reveal','wide')+button('summary','Match summary & sharing','secondary wide')+button('reopen','Re-open voting','secondary wide'))+'</section>'+'<details class="card" '+(!state.players.length?'open':'')+'><summary>Team settings &amp; players</summary>'+roster+awardSettings+'</details>'+'<details class="card danger-section"><summary>Discard session</summary><p>Discard this session without saving a match summary.</p>'+button('end','Discard session & votes','danger wide')+'</details>'+button('logout','Sign out of team','text-button wide'));
+  html('<h1>'+escape(s.label)+'</h1><p>'+escape(state.team.clubName)+' · '+escape(state.team.name)+(s.matchDate?' · '+escape(s.matchDate):'')+'</p><section class="card"><span class="status '+s.status+'">'+(s.status==='open'?'Voting open':'Voting closed')+'</span><div class="count" id="ballotCount">'+state.count+'</div><p>Ballots received</p>'+button('refresh','Refresh count','secondary wide')+(s.status==='open'?'<div class="share-section"><h2>Share voting link</h2><p class="muted">Share privately with your squad. Voting closes after 24 hours unless closed sooner.</p><a class="button wide whatsapp" id="whatsapp" target="_blank" rel="noopener noreferrer" href="'+escape(whatsappURL(shareText(state.team,s),shareURL(s)))+'">Share to WhatsApp</a><div class="share-actions">'+button('copy','Copy link','secondary')+'<button type="button" class="secondary" id="qrToggle" aria-expanded="false" aria-controls="qrPanel">Show QR code</button>'+button('share','More sharing options','secondary')+'</div><div id="qrPanel" class="qr-panel" hidden><p>Scan with your phone camera to vote.</p><canvas id="voteQR" role="img" aria-label="QR code for the current voting link"></canvas><p id="qrError" class="muted" hidden>Could not generate the QR code. Use Copy link instead.</p></div><div class="linkbox">'+escape(shareURL(s))+'</div><a class="vote-form-link" target="_blank" rel="noopener noreferrer" href="'+escape(shareURL(s))+'">Open voting form</a></div>'+button('close','Close voting','wide'):button('review','Review nominees & reveal','wide')+button('summary','Match summary & sharing','secondary wide')+button('reopen','Re-open voting','secondary wide'))+'</section>'+'<details class="card" '+(!state.players.length?'open':'')+'><summary>Team settings &amp; players</summary>'+roster+awardSettings+'</details>'+'<details class="card danger-section"><summary>Discard session</summary><p>Discard this session without saving a match summary.</p>'+button('end','Discard session & votes','danger wide')+'</details>'+button('logout','Sign out of team','text-button wide'));
   document.querySelector('#logout').insertAdjacentHTML('beforebegin',button('matchDetails','Match details (optional)','secondary wide')+button('history','Past matches','secondary wide'));
   if(s.status==='closed')document.querySelector('#reopen').insertAdjacentHTML('afterend',button('finish','Finish & save match','wide'));
   click('matchDetails',()=>go('match-details'));click('summary',()=>go('summary'));click('finish',()=>go('summary'));
